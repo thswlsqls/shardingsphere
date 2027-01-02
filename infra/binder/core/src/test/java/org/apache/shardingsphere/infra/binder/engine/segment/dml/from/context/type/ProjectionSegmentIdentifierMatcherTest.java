@@ -24,9 +24,11 @@ import org.apache.shardingsphere.database.connector.core.type.DatabaseType;
 import org.apache.shardingsphere.infra.metadata.identifier.IdentifierCasePolicyResolver;
 import org.apache.shardingsphere.infra.spi.type.typed.TypedSPILoader;
 import org.apache.shardingsphere.sql.parser.statement.core.segment.dml.column.ColumnSegment;
+import org.apache.shardingsphere.sql.parser.statement.core.segment.dml.expr.simple.ParameterMarkerExpressionSegment;
 import org.apache.shardingsphere.sql.parser.statement.core.segment.dml.item.ColumnProjectionSegment;
 import org.apache.shardingsphere.sql.parser.statement.core.segment.dml.item.ProjectionSegment;
 import org.apache.shardingsphere.sql.parser.statement.core.segment.dml.item.ShorthandProjectionSegment;
+import org.apache.shardingsphere.sql.parser.statement.core.segment.dml.item.SubqueryProjectionSegment;
 import org.apache.shardingsphere.sql.parser.statement.core.segment.generic.AliasSegment;
 import org.apache.shardingsphere.sql.parser.statement.core.value.identifier.IdentifierValue;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -53,11 +55,20 @@ class ProjectionSegmentIdentifierMatcherTest {
         IdentifierValue quoted = new IdentifierValue("Foo", QuoteCharacter.QUOTE);
         ColumnProjectionSegment aliasedProjection = new ColumnProjectionSegment(new ColumnSegment(0, 0, unquoted));
         aliasedProjection.setAlias(new AliasSegment(0, 0, quoted));
+        SubqueryProjectionSegment subqueryProjection = new SubqueryProjectionSegment(null, "(SELECT 1)");
+        SubqueryProjectionSegment aliasedSubqueryProjection = new SubqueryProjectionSegment(null, "(SELECT 1)");
+        aliasedSubqueryProjection.setAlias(new AliasSegment(0, 0, quoted));
+        ParameterMarkerExpressionSegment aliasedParameterMarker = new ParameterMarkerExpressionSegment(0, 0, 0);
+        aliasedParameterMarker.setAlias(new AliasSegment(0, 0, unquoted));
         return Stream.of(
                 Arguments.of("unquoted names", new ColumnProjectionSegment(new ColumnSegment(0, 0, unquoted)), new IdentifierValue("FOO", QuoteCharacter.NONE), true),
                 Arguments.of("quoted names", new ColumnProjectionSegment(new ColumnSegment(0, 0, quoted)), quoted, true),
                 Arguments.of("unquoted declaration and quoted reference", new ColumnProjectionSegment(new ColumnSegment(0, 0, unquoted)), quoted, false),
                 Arguments.of("alias before column name", aliasedProjection, quoted, true),
+                Arguments.of("alias of scalar subquery", aliasedSubqueryProjection, quoted, true),
+                Arguments.of("quoted alias of scalar subquery and unquoted reference", aliasedSubqueryProjection, unquoted, false),
+                Arguments.of("scalar subquery without alias", subqueryProjection, unquoted, false),
+                Arguments.of("alias of parameter marker", aliasedParameterMarker, unquoted, true),
                 Arguments.of("projection without column", new ShorthandProjectionSegment(0, 0), quoted, false));
     }
 }

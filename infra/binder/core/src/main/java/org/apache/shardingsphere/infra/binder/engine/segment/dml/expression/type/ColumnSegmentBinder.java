@@ -28,6 +28,7 @@ import lombok.RequiredArgsConstructor;
 import org.apache.shardingsphere.database.connector.core.metadata.database.enums.QuoteCharacter;
 import org.apache.shardingsphere.database.connector.core.metadata.database.metadata.option.function.DialectFunctionOption;
 import org.apache.shardingsphere.database.connector.core.metadata.identifier.IdentifierCasePolicy;
+import org.apache.shardingsphere.database.connector.core.metadata.identifier.IdentifierScope;
 import org.apache.shardingsphere.database.connector.core.type.DatabaseTypeRegistry;
 import org.apache.shardingsphere.infra.annotation.HighFrequencyInvocation;
 import org.apache.shardingsphere.infra.binder.engine.segment.SegmentType;
@@ -40,6 +41,7 @@ import org.apache.shardingsphere.infra.binder.engine.statement.SQLStatementBinde
 import org.apache.shardingsphere.infra.exception.ShardingSpherePreconditions;
 import org.apache.shardingsphere.infra.exception.kernel.metadata.ColumnNotFoundException;
 import org.apache.shardingsphere.infra.exception.kernel.syntax.AmbiguousColumnException;
+import org.apache.shardingsphere.infra.metadata.identifier.IdentifierCasePolicyResolver;
 import org.apache.shardingsphere.sql.parser.statement.core.enums.TableSourceType;
 import org.apache.shardingsphere.sql.parser.statement.core.extractor.ColumnExtractor;
 import org.apache.shardingsphere.sql.parser.statement.core.segment.dml.column.ColumnSegment;
@@ -164,13 +166,25 @@ public final class ColumnSegmentBinder {
             return getTableBinderContextByOwner(segment.getOwner().get().getIdentifier(), tableBinderContexts, outerTableBinderContexts, binderContext, parentSegmentType);
         }
         if (!binderContext.getJoinTableProjectionSegments().isEmpty() && isNeedUseJoinTableProjectionBind(segment, parentSegmentType, binderContext)) {
-            return Collections.singleton(new SimpleTableSegmentBinderContext(binderContext.getJoinTableProjectionSegments(), TableSourceType.MIXED_TABLE));
+            return Collections.singleton(new SimpleTableSegmentBinderContext(findJoinTableProjectionSegments(segment.getIdentifier(), binderContext), TableSourceType.MIXED_TABLE));
         }
         return tableBinderContexts.values();
     }
     
     private static boolean isNeedUseJoinTableProjectionBind(final ColumnSegment segment, final SegmentType parentSegmentType, final SQLStatementBinderContext binderContext) {
         return SegmentType.PROJECTION == parentSegmentType || SegmentType.PREDICATE == parentSegmentType && binderContext.getUsingColumnNames().contains(segment.getIdentifier().getValue());
+    }
+    
+    @HighFrequencyInvocation
+    private static Collection<ProjectionSegment> findJoinTableProjectionSegments(final IdentifierValue column, final SQLStatementBinderContext binderContext) {
+        IdentifierCasePolicy columnPolicy = IdentifierCasePolicyResolver.resolveProtocol(binderContext.getSqlStatement().getDatabaseType()).getPolicy(IdentifierScope.COLUMN);
+        ProjectionSegment result = null;
+        for (ProjectionSegment each : binderContext.getJoinTableProjectionSegments()) {
+            if (ProjectionSegmentIdentifierMatcher.matches(each, column, columnPolicy)) {
+                result = each;
+            }
+        }
+        return null == result ? binderContext.getJoinTableProjectionSegments() : Collections.singleton(result);
     }
     
     private static ColumnSegmentInfo getColumnSegmentInfo(final ColumnSegment segment, final SegmentType parentSegmentType, final Collection<TableSegmentBinderContext> tableBinderContexts,

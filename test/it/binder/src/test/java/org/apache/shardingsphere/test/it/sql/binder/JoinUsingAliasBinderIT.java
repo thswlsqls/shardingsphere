@@ -35,6 +35,7 @@ import org.apache.shardingsphere.sql.parser.engine.api.CacheOption;
 import org.apache.shardingsphere.sql.parser.engine.api.SQLParserEngine;
 import org.apache.shardingsphere.sql.parser.engine.api.SQLStatementVisitorEngine;
 import org.apache.shardingsphere.sql.parser.statement.core.segment.dml.column.ColumnSegment;
+import org.apache.shardingsphere.sql.parser.statement.core.segment.dml.expr.BinaryOperationExpression;
 import org.apache.shardingsphere.sql.parser.statement.core.segment.dml.expr.ExistsSubqueryExpression;
 import org.apache.shardingsphere.sql.parser.statement.core.segment.dml.expr.FunctionSegment;
 import org.apache.shardingsphere.sql.parser.statement.core.segment.dml.item.ColumnProjectionSegment;
@@ -57,6 +58,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.Properties;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -128,7 +130,28 @@ class JoinUsingAliasBinderIT {
                         "user_id"),
                 Arguments.of("quoted column of two USING columns",
                         "SELECT j.\"ID\" FROM (SELECT user_id AS id, order_id AS \"ID\" FROM t_order) a JOIN (SELECT user_id AS id, order_id AS \"ID\" FROM t_order) b USING (id, \"ID\") AS j",
-                        "t_order", "order_id"));
+                        "t_order", "order_id"),
+                Arguments.of("unqualified unquoted USING column",
+                        "SELECT id FROM (SELECT user_id AS id, order_id AS \"ID\" FROM t_order) a JOIN (SELECT user_id AS id, order_id AS \"ID\" FROM t_order) b USING (id)", "t_order", "user_id"),
+                Arguments.of("unqualified quoted USING column",
+                        "SELECT \"ID\" FROM (SELECT user_id AS id, order_id AS \"ID\" FROM t_order) a JOIN (SELECT user_id AS id, order_id AS \"ID\" FROM t_order) b USING (\"ID\")", "t_order",
+                        "order_id"));
+    }
+    
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("predicateColumnArguments")
+    void assertBindPredicateColumn(final String name, final String sql, final String expectedColumnName) {
+        ColumnSegment actual = (ColumnSegment) ((BinaryOperationExpression) bindSQL(sql).getWhere().get().getExpr()).getLeft();
+        assertThat(actual.getColumnBoundInfo().getOriginalColumn().getValue(), is(expectedColumnName));
+    }
+    
+    private static Stream<Arguments> predicateColumnArguments() {
+        return Stream.of(
+                Arguments.of("unquoted USING column",
+                        "SELECT 1 FROM (SELECT user_id AS id, order_id AS \"ID\" FROM t_order) a JOIN (SELECT user_id AS id, order_id AS \"ID\" FROM t_order) b USING (id) WHERE id = 1", "user_id"),
+                Arguments.of("quoted USING column",
+                        "SELECT 1 FROM (SELECT user_id AS id, order_id AS \"ID\" FROM t_order) a JOIN (SELECT user_id AS id, order_id AS \"ID\" FROM t_order) b USING (\"ID\") WHERE \"ID\" = 1",
+                        "order_id"));
     }
     
     @ParameterizedTest(name = "{0}")
@@ -160,6 +183,13 @@ class JoinUsingAliasBinderIT {
                 Arguments.of("lateral subquery in comma join", "SELECT q.* FROM t_user u JOIN t_order o USING (user_id) AS j , LATERAL (SELECT j.user_id) q", "user_id"),
                 Arguments.of("lateral subquery in nested join",
                         "SELECT q.* FROM t_user u JOIN t_order o USING (user_id) AS j CROSS JOIN (t_user i CROSS JOIN LATERAL (SELECT j.user_id) q)", "user_id"));
+    }
+    
+    @Test
+    void assertBindShorthandWithUsingColumnOfScalarSubquery() {
+        String sql = "SELECT * FROM (SELECT (SELECT max(user_id) FROM t_order) AS id, order_id AS \"ID\" FROM t_order) a JOIN (SELECT user_id AS id FROM t_order) b USING (id)";
+        Collection<String> actual = ((ShorthandProjectionSegment) getFirstProjection(sql)).getActualProjectionSegments().stream().map(ProjectionSegment::getColumnLabel).collect(Collectors.toList());
+        assertThat(actual, is(Arrays.asList("id", "ID")));
     }
     
     @Test
