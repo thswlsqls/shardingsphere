@@ -236,7 +236,8 @@ class CorrelatedSubqueryScopeBinderIT {
                 Arguments.of("SELECT o.order_id FROM t_order o, t_user u WHERE EXISTS (SELECT 1 WHERE 1 = ALL (SELECT user_id))"),
                 Arguments.of("SELECT o.order_id FROM t_user u, t_order o WHERE EXISTS (SELECT 1 WHERE 1 = ALL (SELECT user_id))"),
                 Arguments.of("SELECT o.order_id FROM t_order o LEFT JOIN t_user u USING (user_id) CROSS JOIN t_user i WHERE EXISTS (SELECT 1 WHERE 1 = ALL (SELECT user_id))"),
-                Arguments.of("SELECT o.order_id FROM t_order o NATURAL JOIN t_user u CROSS JOIN t_user i WHERE EXISTS (SELECT 1 WHERE 1 = ALL (SELECT user_id))"));
+                Arguments.of("SELECT o.order_id FROM t_order o NATURAL JOIN t_user u CROSS JOIN t_user i WHERE EXISTS (SELECT 1 WHERE 1 = ALL (SELECT user_id))"),
+                Arguments.of("SELECT 1 FROM t_order o, (SELECT (SELECT MAX(user_id) FROM t_user) AS status) d WHERE EXISTS (SELECT 1 WHERE 1 = ALL (SELECT status))"));
     }
     
     @ParameterizedTest(name = "{0}")
@@ -254,6 +255,9 @@ class CorrelatedSubqueryScopeBinderIT {
                         "t_user"),
                 Arguments.of("natural join column", "MySQL", "SELECT o.order_id FROM t_order o NATURAL JOIN t_user u WHERE EXISTS (SELECT 1 WHERE 1 = ALL (SELECT user_id))", "t_order"),
                 Arguments.of("nearer single table", "MySQL", "SELECT 1 FROM t_order o, t_user u WHERE EXISTS (SELECT 1 FROM t_user i WHERE EXISTS (SELECT user_id))", "t_user"),
+                Arguments.of("nearer scalar subquery column", "MySQL",
+                        "SELECT 1 FROM t_order o WHERE EXISTS (SELECT 1 FROM (SELECT (SELECT MAX(user_id) FROM t_user) AS status) d WHERE EXISTS (SELECT status FROM t_user i))", ""),
+                Arguments.of("nearer parameter marker column", "MySQL", "SELECT 1 FROM t_order o WHERE EXISTS (SELECT 1 FROM (SELECT ? AS status) d WHERE EXISTS (SELECT status FROM t_user i))", ""),
                 Arguments.of("tableless scopes", "MySQL", "SELECT o.user_id FROM t_order o WHERE EXISTS (SELECT o.user_id WHERE EXISTS (SELECT o.user_id WHERE EXISTS (SELECT o.user_id)))",
                         "t_order"),
                 Arguments.of("chained using column", "MySQL",

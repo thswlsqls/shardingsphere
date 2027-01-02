@@ -19,11 +19,15 @@ package org.apache.shardingsphere.infra.binder.engine.segment.dml.from.context.t
 
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.apache.shardingsphere.database.connector.core.metadata.database.enums.QuoteCharacter;
 import org.apache.shardingsphere.database.connector.core.metadata.identifier.IdentifierCasePolicy;
 import org.apache.shardingsphere.infra.annotation.HighFrequencyInvocation;
 import org.apache.shardingsphere.sql.parser.statement.core.segment.dml.item.ColumnProjectionSegment;
 import org.apache.shardingsphere.sql.parser.statement.core.segment.dml.item.ProjectionSegment;
+import org.apache.shardingsphere.sql.parser.statement.core.segment.generic.AliasAvailable;
 import org.apache.shardingsphere.sql.parser.statement.core.value.identifier.IdentifierValue;
+
+import java.util.Optional;
 
 /**
  * Projection segment identifier matcher.
@@ -41,11 +45,17 @@ public final class ProjectionSegmentIdentifierMatcher {
      * @return whether matched
      */
     public static boolean matches(final ProjectionSegment projectionSegment, final IdentifierValue column, final IdentifierCasePolicy columnPolicy) {
-        if (!(projectionSegment instanceof ColumnProjectionSegment)) {
-            return false;
-        }
-        ColumnProjectionSegment columnProjection = (ColumnProjectionSegment) projectionSegment;
-        IdentifierValue declaredName = columnProjection.getAlias().orElse(columnProjection.getColumn().getIdentifier());
+        IdentifierValue declaredName = getDeclaredName(projectionSegment);
         return columnPolicy.matches(columnPolicy.normalizeForDefinition(declaredName.getValue(), declaredName.getQuoteCharacter()), column.getValue(), column.getQuoteCharacter());
+    }
+    
+    private static IdentifierValue getDeclaredName(final ProjectionSegment projectionSegment) {
+        Optional<IdentifierValue> alias = projectionSegment instanceof AliasAvailable ? ((AliasAvailable) projectionSegment).getAlias() : Optional.empty();
+        if (alias.isPresent()) {
+            return alias.get();
+        }
+        return projectionSegment instanceof ColumnProjectionSegment
+                ? ((ColumnProjectionSegment) projectionSegment).getColumn().getIdentifier()
+                : new IdentifierValue(projectionSegment.getColumnLabel(), QuoteCharacter.NONE);
     }
 }
