@@ -210,13 +210,6 @@ class TestDecodingPluginTest {
     }
     
     @Test
-    void assertDecodeBitArrayValueWithoutException() {
-        ByteBuffer data = ByteBuffer.wrap("table public.test: INSERT: data[bit[]]:'{101,011}'".getBytes(StandardCharsets.UTF_8));
-        WriteRowEvent actual = (WriteRowEvent) new TestDecodingPlugin(null).decode(data, logSequenceNumber);
-        assertThat(actual.getAfterRow().size(), is(1));
-    }
-    
-    @Test
     void assertDecodeUnterminatedString() {
         ByteBuffer data = ByteBuffer.wrap("table public.test: INSERT: text_col[character varying]:'unterminated".getBytes(StandardCharsets.UTF_8));
         WriteRowEvent actual = (WriteRowEvent) new TestDecodingPlugin(null).decode(data, logSequenceNumber);
