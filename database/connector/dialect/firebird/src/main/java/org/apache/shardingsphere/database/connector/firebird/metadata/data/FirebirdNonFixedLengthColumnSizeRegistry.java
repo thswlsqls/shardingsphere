@@ -79,7 +79,7 @@ public final class FirebirdNonFixedLengthColumnSizeRegistry {
             COLUMN_SIZES.remove(tableKey);
             return;
         }
-        COLUMN_SIZES.put(tableKey, Collections.unmodifiableMap(normalizedColumnSizes));
+        COLUMN_SIZES.put(tableKey, normalizedColumnSizes);
     }
     
     /**

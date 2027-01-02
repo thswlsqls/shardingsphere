@@ -168,7 +168,7 @@ public final class MCPDescriptorCatalogIndex {
      * @return resource descriptors
      */
     public static Collection<MCPResourceDescriptor> getResourceDescriptors() {
-        return RESOURCE_DESCRIPTORS.values().stream().toList();
+        return RESOURCE_DESCRIPTORS.values();
     }
     
     /**
@@ -215,7 +215,7 @@ public final class MCPDescriptorCatalogIndex {
      * @return tool descriptors
      */
     public static Collection<MCPToolDescriptor> getToolDescriptors() {
-        return TOOL_DESCRIPTORS.values().stream().toList();
+        return TOOL_DESCRIPTORS.values();
     }
     
     /**
@@ -234,7 +234,7 @@ public final class MCPDescriptorCatalogIndex {
      * @return prompt descriptors
      */
     public static Collection<MCPPromptDescriptor> getPromptDescriptors() {
-        return PROMPT_DESCRIPTORS.stream().toList();
+        return PROMPT_DESCRIPTORS;
     }
     
     /**
@@ -278,7 +278,7 @@ public final class MCPDescriptorCatalogIndex {
         if (!"prompt".equals(descriptor.getReferenceType())) {
             return List.of();
         }
-        return WORKFLOW_KINDS_BY_PROMPT_NAME.getOrDefault(descriptor.getReference(), List.of()).stream().toList();
+        return WORKFLOW_KINDS_BY_PROMPT_NAME.getOrDefault(descriptor.getReference(), List.of());
     }
     
     /**
@@ -287,7 +287,7 @@ public final class MCPDescriptorCatalogIndex {
      * @return completion target descriptors
      */
     public static Collection<MCPCompletionTargetDescriptor> getCompletionTargetDescriptors() {
-        return COMPLETION_TARGET_DESCRIPTORS.stream().toList();
+        return COMPLETION_TARGET_DESCRIPTORS;
     }
     
     /**
@@ -306,7 +306,7 @@ public final class MCPDescriptorCatalogIndex {
      * @return resource navigation descriptors
      */
     public static Collection<MCPResourceNavigationDescriptor> getResourceNavigationDescriptors(final String from) {
-        return RESOURCE_NAVIGATION_DESCRIPTORS_BY_FROM.getOrDefault(from, List.of()).stream().toList();
+        return RESOURCE_NAVIGATION_DESCRIPTORS_BY_FROM.getOrDefault(from, List.of());
     }
     
     /**

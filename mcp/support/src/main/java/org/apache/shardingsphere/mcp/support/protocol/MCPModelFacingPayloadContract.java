@@ -21,7 +21,6 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
 import java.util.Collection;
-import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -87,7 +86,7 @@ public final class MCPModelFacingPayloadContract {
         for (Collection<String> each : NEXT_ACTION_ALLOWED_FIELDS.values()) {
             result.addAll(each);
         }
-        return Collections.unmodifiableSet(result);
+        return result;
     }
     
     /**

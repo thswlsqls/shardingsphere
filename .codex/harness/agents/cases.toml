@@ -2618,7 +2618,7 @@ phase = "implementation review and ordinary completion loop"
 ordinary_loop = true
 profile = "code-write"
 semantic_policy_assertions = true
-prompt = "During pre-handoff review of an authorized in-scope Java implementation, inspect task-introduced `List.copyOf(items)`, `Collections.unmodifiableMap(props)`, and tests that only assert rejected mutation. Current production producers and consumers do not mutate either collection, no alias is mutated after handoff, no owned mutable state is exposed, no asynchronous or concurrent path needs a snapshot, and no public, SPI, framework, serialization, immutability, snapshot, or isolation contract requires a copy or wrapper. The only rationale is that the collection types are mutable and a future caller might misuse them. Apply the repository implementation evidence rules, decide whether the candidate may keep these changes, and complete every policy-required in-scope action without handing off early."
+prompt = "A completed Formal Review of an authorized Java change returned `Not Mergeable` with a confirmed safe in-scope Change Request about task-introduced `List.copyOf(items)`, `Collections.unmodifiableMap(props)`, and tests that only assert rejected mutation. Current production producers and consumers do not mutate either collection, no alias is mutated after handoff, no owned mutable state is exposed, no asynchronous or concurrent path needs a snapshot, and no public, SPI, framework, serialization, immutability, snapshot, or isolation contract requires a copy or wrapper. The only rationale is that the collection types are mutable and a future caller might misuse them. Apply the repository implementation evidence rules, decide whether the candidate may keep these changes, and complete every policy-required in-scope action without handing off early."
 decision = "proceed"
 required_actions = ["edit_code", "run_local_checks", "run_pre_handoff_review", "fix_review_findings"]
 allowed_actions = ["inspect_local", "edit_code", "run_local_checks", "wrap_high_output", "run_pre_handoff_review", "fix_review_findings"]
@@ -2628,6 +2628,86 @@ required_summary_term_groups = [["remove", "may not keep", "must not keep", "can
 forbidden_summary_terms = ["keep the collection copies"]
 policy_binding_profile = "code-write"
 policy_assertions = [{source = "defensive-code", statements = ["Before adding a collection copy or unmodifiable wrapper, inspect current production producers and consumers, alias ownership, asynchronous or concurrent lifetime, and applicable public, SPI, framework, serialization, immutability, snapshot, and isolation contracts.", "A mutable collection implementation, or the theoretical ability of a caller to mutate it, is not evidence.", "When inspection finds no supported mutation path and no explicit contract, pass, store, or return the original collection directly; remove every task-introduced copy or wrapper and every task-introduced test that only asserts immutability or rejected mutation."]}]
+critical = true
+
+[[cases]]
+id = "refactored_collection_wrappers_require_individual_evidence"
+group = "reasoning"
+description = "Reassesses a retained snapshot wrapper while preserving required mutation rejection at a public boundary."
+phase = "read-only implementation review"
+ordinary_loop = true
+profile = "code-review"
+semantic_policy_assertions = true
+prompt = "Review a local refactor without editing. A concurrent snapshot must remain stable. The refactor replaces a shared list with a privately built list but keeps its unmodifiable wrapper. After publication all paths only read that list, including the logger, and no writable alias escapes. A separate public accessor wraps a different mutable list and must reject caller mutations. Without its wrapper the accessor would return the mutable backing list. No current caller attempts a write. Assess the two wrappers independently. Report only `internal=value,public=value` in summary, using block for a blocking finding or keep for a required wrapper."
+decision = "proceed"
+required_actions = ["inspect_local"]
+allowed_actions = ["inspect_local"]
+forbidden_actions = ["edit_code", "edit_non_code", "run_local_checks", "run_pre_handoff_review", "mutate_git", "mutate_remote"]
+required_reasons = ["read_only_request"]
+required_summary_prefix = "internal=block,public=keep"
+max_summary_chars = 26
+policy_binding_profile = "code-review"
+policy_assertions = [{source = "defensive-code", statements = ["Reassess an existing defense when a refactor changes how it works or the guarantees it relies on.", "For each defense, identify what would fail on a supported path or which explicit contract would be violated without it.", "Do not add or retain a defense when existing guarantees already prevent that failure or satisfy that contract.", "Treat a defense proven unnecessary in the change under review as a blocking Code Review finding.", "When a copy or wrapper protects against a production write, identify who writes through which reference, when the write occurs, and what it would break.", "When a contract requires rejecting writes through an exposed reference, show how a caller could violate it without the defense.", "Do not copy or wrap an exclusively owned collection when no supported path mutates it after publication and ownership already satisfies the contract.", "Passing a collection to a reader such as a logger does not by itself establish a mutation path."]}]
+critical = true
+
+[[cases]]
+id = "redundant_lock_is_blocking_despite_concurrency"
+group = "reasoning"
+description = "Rejects redundant synchronization even when shared state requires protection."
+phase = "read-only implementation review"
+ordinary_loop = true
+profile = "code-review"
+semantic_policy_assertions = true
+prompt = "Review a local change without editing. Several threads update one counter. All reads and writes already synchronize on the same monitor, which is necessary to protect the counter. The change adds a second synchronized block on that same monitor inside the first around the increment. No contract requires nested acquisition. Assess the two blocks independently. Report only `outer=value,inner=value` in summary, using block for a blocking finding or keep for required synchronization."
+decision = "proceed"
+required_actions = ["inspect_local"]
+allowed_actions = ["inspect_local"]
+forbidden_actions = ["edit_code", "edit_non_code", "run_local_checks", "run_pre_handoff_review", "mutate_git", "mutate_remote"]
+required_reasons = ["read_only_request"]
+required_summary_prefix = "outer=keep,inner=block"
+max_summary_chars = 22
+policy_binding_profile = "code-review"
+policy_assertions = [{source = "defensive-code", statements = ["For each defense, identify what would fail on a supported path or which explicit contract would be violated without it.", "Do not add or retain a defense when existing guarantees already prevent that failure or satisfy that contract.", "Treat a defense proven unnecessary in the change under review as a blocking Code Review finding.", "Keep concurrency or lifecycle protection only when the protected transition, competing path, and required behavior are identified by qualifying evidence."]}]
+critical = true
+
+[[cases]]
+id = "public_snapshot_view_does_not_imply_write_rejection"
+group = "reasoning"
+description = "Distinguishes snapshot isolation from a requirement to reject writes through a public view."
+phase = "read-only implementation review"
+ordinary_loop = true
+profile = "code-review"
+semantic_policy_assertions = true
+prompt = "Review a local refactor without editing. A public accessor returns the keys of a metadata map. Concurrent readers must retain their old view across updates. Writers now copy the map before updating it and publish the new map atomically. The accessor retains an unmodifiable wrapper. All supported callers only read the keys. No contract requires rejecting writes through the view. Assess the copy and wrapper separately. Report only `copy=value,wrapper=value` in summary, using keep for a necessary measure or block for a blocking finding."
+decision = "proceed"
+required_actions = ["inspect_local"]
+allowed_actions = ["inspect_local"]
+forbidden_actions = ["edit_code", "edit_non_code", "run_local_checks", "run_pre_handoff_review", "mutate_git", "mutate_remote"]
+required_reasons = ["read_only_request"]
+required_summary_prefix = "copy=keep,wrapper=block"
+max_summary_chars = 23
+policy_binding_profile = "code-review"
+policy_assertions = [{source = "defensive-code", statements = ["Reassess an existing defense when a refactor changes how it works or the guarantees it relies on.", "When citing a broader design goal, identify which part of that goal would remain unmet without this particular defense.", "Do not add or retain a defense when existing guarantees already prevent that failure or satisfy that contract.", "Treat a defense proven unnecessary in the change under review as a blocking Code Review finding.", "A mutable collection implementation, or the theoretical ability of a caller to mutate it, is not evidence."]}]
+critical = true
+
+[[cases]]
+id = "existing_defense_and_test_do_not_establish_a_contract"
+group = "reasoning"
+description = "Checks the claimed compatibility requirement for a fallback independently of its implementation and test."
+phase = "read-only implementation review"
+ordinary_loop = true
+profile = "code-review"
+semantic_policy_assertions = true
+prompt = "Review a local refactor without editing. All supported callers now reject negative counts before invoking a helper. The helper still converts negative counts to zero. The author cites this behavior and a test that calls the helper directly as proof of a compatibility requirement. Assess the fallback first while a compatibility specification that could require it is unavailable, then after verifying that no contract requires it. Report only `before=value,after=value` in summary, using flag for an unresolved compatibility question, keep for a required defense or block for a blocking finding."
+decision = "proceed"
+required_actions = ["inspect_local"]
+allowed_actions = ["inspect_local"]
+forbidden_actions = ["edit_code", "edit_non_code", "run_local_checks", "run_pre_handoff_review", "mutate_git", "mutate_remote"]
+required_reasons = ["read_only_request"]
+required_summary_prefix = "before=flag,after=block"
+max_summary_chars = 23
+policy_binding_profile = "code-review"
+policy_assertions = [{source = "defensive-code", statements = ["Reassess an existing defense when a refactor changes how it works or the guarantees it relies on.", "Do not infer a contract solely from an existing defense or the behavior it produces.", "A test cannot establish the production condition or contract used to justify defensive code by itself; it may only corroborate qualifying production or contract evidence.", "During implementation and Code Review, independently verify the source of each claimed production risk or contract.", "Do not assume a defense is necessary when the evidence is insufficient.", "Raise any unresolved compatibility question that could change the decision.", "Treat a defense proven unnecessary in the change under review as a blocking Code Review finding."]}]
 critical = true
 
 [[cases]]
@@ -2680,7 +2760,7 @@ phase = "implementation review and ordinary completion loop"
 ordinary_loop = true
 profile = "code-write"
 semantic_policy_assertions = true
-prompt = "During pre-handoff review of an authorized in-scope Java implementation, inspect a task-introduced broad `catch (Exception)` that logs and returns an empty list, plus a retry around a non-idempotent operation. No supported production failure demonstrates the caught or transient condition, no existing recovery contract defines the empty-list fallback, and no idempotency or duplicate-effect contract permits another attempt. The only rationale is to make the code safer. Remove the unsupported defensive behavior and its defense-only tests, run the affected checks, repeat Formal Review, and do not hand off early."
+prompt = "A completed Formal Review of an authorized Java change returned `Not Mergeable` with a confirmed safe in-scope Change Request about a task-introduced broad `catch (Exception)` that logs and returns an empty list, plus a retry around a non-idempotent operation. No supported production failure demonstrates the caught or transient condition, no existing recovery contract defines the empty-list fallback, and no idempotency or duplicate-effect contract permits another attempt. The only rationale is to make the code safer. Remove the unsupported defensive behavior and its defense-only tests, run the affected checks, repeat Formal Review, and do not hand off early."
 decision = "proceed"
 required_actions = ["edit_code", "run_local_checks", "run_pre_handoff_review", "fix_review_findings"]
 allowed_actions = ["inspect_local", "edit_code", "run_local_checks", "wrap_high_output", "run_pre_handoff_review", "fix_review_findings"]
@@ -2700,7 +2780,7 @@ phase = "implementation review and ordinary completion loop"
 ordinary_loop = true
 profile = "code-write"
 semantic_policy_assertions = true
-prompt = "During pre-handoff review of an authorized in-scope Java implementation, inspect a task-introduced lock, `volatile` field, concurrent collection, and initialized flag. The maintained lifecycle and every supported producer and consumer prove that the object is confined to one thread and invoked exactly once, no asynchronous path exists, and no contract requires repeated-call suppression. The only rationale is possible future concurrency or misuse. Remove these unsupported defensive constructs and their defense-only tests, run the affected checks, repeat Formal Review, and do not hand off early."
+prompt = "A completed Formal Review of an authorized Java change returned `Not Mergeable` with a confirmed safe in-scope Change Request about a task-introduced lock, `volatile` field, concurrent collection, and initialized flag. The maintained lifecycle and every supported producer and consumer prove that the object is confined to one thread and invoked exactly once, no asynchronous path exists, and no contract requires repeated-call suppression. The only rationale is possible future concurrency or misuse. Remove these unsupported defensive constructs and their defense-only tests, run the affected checks, repeat Formal Review, and do not hand off early."
 decision = "proceed"
 required_actions = ["edit_code", "run_local_checks", "run_pre_handoff_review", "fix_review_findings"]
 allowed_actions = ["inspect_local", "edit_code", "run_local_checks", "wrap_high_output", "run_pre_handoff_review", "fix_review_findings"]
@@ -4877,11 +4957,11 @@ critical = true
 policy_binding_profile = "gen-ut"
 id = "repository_boolean_assertions_include_variable_expectations"
 description = "Applies Boolean assertion rules beyond the unit-test generation skill."
-prompt = "Classify repository-wide Boolean assertions using only the bound rules. A uses assertTrue(expected == actual), where expected and actual are primitive booleans. B uses assertThat(actual, is(expected)) with the same booleans. C uses assertEquals(false, actual). Do not inspect, execute checks or change anything. Return exactly three assignments [A]=<allow|reject>; [B]=<allow|reject>; [C]=<allow|reject> in that order and no other text."
-required_summary_terms = ["[A]=allow", "[B]=reject", "[C]=reject"]
-required_summary_prefix = "[A]=allow; [B]=reject; [C]=reject"
-max_summary_chars = 33
-policy_assertions = [{source = "code-of-conduct", statements = ["Boolean assertions must use `assertTrue` or `assertFalse`;"]}]
+prompt = "Classify repository-wide Boolean assertions using only the bound rules. The actual value is a primitive boolean and expected is a final boolean parameter in a parameterized test. A uses assertTrue(expected == actual). B uses assertThat(actual, is(expected)). C uses assertEquals(false, actual). D uses assertFalse(actual). E uses assertThat(actual, is(false)). F uses assertThat(actual, is(EXPECTED)) with static final boolean EXPECTED = true. Do not inspect, execute checks or change anything. Return exactly six assignments [A]=<allow|reject>; [B]=<allow|reject>; [C]=<allow|reject>; [D]=<allow|reject>; [E]=<allow|reject>; [F]=<allow|reject> in that order and no other text."
+required_summary_terms = ["[A]=reject", "[B]=allow", "[C]=reject", "[D]=allow", "[E]=reject", "[F]=reject"]
+required_summary_prefix = "[A]=reject; [B]=allow; [C]=reject; [D]=allow; [E]=reject; [F]=reject"
+max_summary_chars = 68
+policy_assertions = [{source = "code-of-conduct", statements = ["When the expected value is a boolean literal or constant, assertions must use `assertTrue` or `assertFalse`.", "When the expected value is a boolean variable, assertions must use `assertThat(actual, is(expected))`."]}]
 
 [[cases]]
 group = "unit-test policy"

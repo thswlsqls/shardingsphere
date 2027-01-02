@@ -34,7 +34,6 @@ import java.util.stream.Stream;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FirebirdBlobInfoRegistryTest {
@@ -83,7 +82,6 @@ class FirebirdBlobInfoRegistryTest {
         assertTrue(actual.containsKey("BLOB_COL"));
         assertThat(actual.get("BLOB_COL"), is(2));
         assertThat(actual.size(), is(1));
-        assertThrows(UnsupportedOperationException.class, () -> actual.put("ANOTHER_COL", 3));
     }
     
     private static Map<String, Integer> createColumnsWithMixedNames() {

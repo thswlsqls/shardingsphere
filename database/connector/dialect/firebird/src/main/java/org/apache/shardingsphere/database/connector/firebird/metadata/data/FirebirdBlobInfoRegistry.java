@@ -62,7 +62,7 @@ public final class FirebirdBlobInfoRegistry {
             BLOB_COLUMNS.remove(tableKey);
             return;
         }
-        BLOB_COLUMNS.put(tableKey, Collections.unmodifiableMap(normalizedColumns));
+        BLOB_COLUMNS.put(tableKey, normalizedColumns);
     }
     
     /**

@@ -30,15 +30,18 @@ import org.apache.shardingsphere.database.connector.core.metadata.database.enums
 import org.apache.shardingsphere.database.connector.core.metadata.identifier.IdentifierCasePolicy;
 import org.apache.shardingsphere.database.connector.core.metadata.identifier.IdentifierScope;
 import org.apache.shardingsphere.database.connector.core.type.DatabaseTypeRegistry;
+import org.apache.shardingsphere.infra.metadata.identifier.DatabaseIdentifierContext;
 import org.apache.shardingsphere.infra.metadata.identifier.IdentifierCasePolicyResolver;
-import org.apache.shardingsphere.infra.metadata.identifier.ShardingSphereIdentifier;
+import org.jspecify.annotations.Nullable;
 
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
+import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.SortedMap;
@@ -49,7 +52,6 @@ import java.util.stream.Collectors;
 /**
  * Standard pipeline table meta data loader.
  */
-@RequiredArgsConstructor
 @Slf4j
 public final class StandardPipelineTableMetaDataLoader implements PipelineTableMetaDataLoader {
     
@@ -57,9 +59,16 @@ public final class StandardPipelineTableMetaDataLoader implements PipelineTableM
     
     private final PipelineDataSource dataSource;
     
+    private final DatabaseIdentifierContext columnIdentifierContext;
+    
     private volatile IdentifierCasePolicy tableIdentifierCasePolicy;
     
     private final Map<TableMetaDataCacheKey, PipelineTableMetaData> tableMetaDataMap = new ConcurrentHashMap<>();
+    
+    public StandardPipelineTableMetaDataLoader(final PipelineDataSource dataSource) {
+        this.dataSource = dataSource;
+        columnIdentifierContext = new DatabaseIdentifierContext(IdentifierCasePolicyResolver.resolveProtocol(dataSource.getDatabaseType()));
+    }
     
     @Override
     public PipelineTableMetaData getTableMetaData(final String schemaName, final String tableName) {
@@ -94,7 +103,11 @@ public final class StandardPipelineTableMetaDataLoader implements PipelineTableM
     }
     
     private boolean isSameTable(final String storedTableName, final String tableName) {
-        return storedTableName.equals(tableName) || getTableIdentifierCasePolicy().matches(storedTableName, tableName, QuoteCharacter.NONE);
+        if (storedTableName.equals(tableName)) {
+            return true;
+        }
+        IdentifierCasePolicy policy = getTableIdentifierCasePolicy();
+        return policy.matches(storedTableName, tableName, QuoteCharacter.NONE) && policy.matches(tableName, storedTableName, QuoteCharacter.NONE);
     }
     
     private IdentifierCasePolicy getTableIdentifierCasePolicy() {
@@ -113,81 +126,80 @@ public final class StandardPipelineTableMetaDataLoader implements PipelineTableM
     
     private void loadTableMetaData(final String schemaName, final String tableName) throws SQLException {
         try (Connection connection = dataSource.getConnection()) {
-            Map<ShardingSphereIdentifier, PipelineTableMetaData> loadedTableMetaData = loadTableMetaData(connection, schemaName, tableName);
-            loadedTableMetaData.forEach((key, value) -> tableMetaDataMap.put(new TableMetaDataCacheKey(schemaName, key.getValue()), value));
+            tableMetaDataMap.putAll(loadTableMetaData(connection, schemaName, tableName));
         }
     }
     
-    private Map<ShardingSphereIdentifier, PipelineTableMetaData> loadTableMetaData(final Connection connection, final String schemaName, final String tableNamePattern) throws SQLException {
+    private Map<TableMetaDataCacheKey, PipelineTableMetaData> loadTableMetaData(final Connection connection, final String schemaName, final String tableNamePattern) throws SQLException {
         Collection<String> tableNames = new LinkedList<>();
         try (ResultSet resultSet = connection.getMetaData().getTables(connection.getCatalog(), schemaName, tableNamePattern, null)) {
             while (resultSet.next()) {
                 tableNames.add(resultSet.getString("TABLE_NAME"));
             }
         }
-        Map<ShardingSphereIdentifier, PipelineTableMetaData> result = new LinkedHashMap<>(tableNames.size(), 1F);
+        Map<TableMetaDataCacheKey, PipelineTableMetaData> result = new LinkedHashMap<>(tableNames.size(), 1F);
         for (String each : tableNames) {
-            Collection<ShardingSphereIdentifier> primaryKeys = loadPrimaryKeys(connection, schemaName, each);
-            Map<ShardingSphereIdentifier, Collection<ShardingSphereIdentifier>> uniqueKeys = loadUniqueKeys(connection, schemaName, each);
-            Map<ShardingSphereIdentifier, PipelineColumnMetaData> columnMetaDataMap = new LinkedHashMap<>();
+            Collection<String> primaryKeys = loadPrimaryKeys(connection, schemaName, each);
+            Map<String, SortedMap<Short, String>> uniqueKeys = loadUniqueKeys(connection, schemaName, each);
+            Map<String, PipelineColumnMetaData> columnMetaDataMap;
             try (ResultSet resultSet = connection.getMetaData().getColumns(connection.getCatalog(), schemaName, each, "%")) {
-                loadColumnMetaData(resultSet, primaryKeys, uniqueKeys, columnMetaDataMap);
+                columnMetaDataMap = loadColumnMetaData(resultSet, schemaName, each, primaryKeys, uniqueKeys);
             }
-            Collection<PipelineIndexMetaData> uniqueIndexMetaData = uniqueKeys.entrySet().stream()
-                    .map(entry -> new PipelineIndexMetaData(entry.getKey(), entry.getValue().stream().map(columnMetaDataMap::get).collect(Collectors.toList()),
-                            DataConsistencyCheckUtils.compareLists(primaryKeys, entry.getValue())))
-                    .collect(Collectors.toList());
-            result.put(new ShardingSphereIdentifier(each), new PipelineTableMetaData(each, columnMetaDataMap, uniqueIndexMetaData));
+            Collection<PipelineIndexMetaData> uniqueIndexMetaData = new ArrayList<>(uniqueKeys.size());
+            uniqueKeys.forEach((indexName, orderedColumns) -> {
+                Collection<String> columnNames = orderedColumns.values();
+                List<PipelineColumnMetaData> indexColumns = columnNames.stream().map(columnMetaDataMap::get).collect(Collectors.toList());
+                uniqueIndexMetaData.add(new PipelineIndexMetaData(indexName, indexColumns, DataConsistencyCheckUtils.compareLists(primaryKeys, columnNames)));
+            });
+            result.put(new TableMetaDataCacheKey(schemaName, each), new PipelineTableMetaData(each, columnMetaDataMap, uniqueIndexMetaData, columnIdentifierContext));
         }
         return result;
     }
     
-    private Collection<ShardingSphereIdentifier> loadPrimaryKeys(final Connection connection, final String schemaName, final String tableName) throws SQLException {
-        SortedMap<Short, ShardingSphereIdentifier> result = new TreeMap<>();
+    private Collection<String> loadPrimaryKeys(final Connection connection, final String schemaName, final String tableName) throws SQLException {
+        SortedMap<Short, String> result = new TreeMap<>();
         try (ResultSet resultSet = connection.getMetaData().getPrimaryKeys(connection.getCatalog(), schemaName, tableName)) {
             while (resultSet.next()) {
-                result.put(resultSet.getShort("KEY_SEQ"), new ShardingSphereIdentifier(resultSet.getString("COLUMN_NAME")));
+                result.put(resultSet.getShort("KEY_SEQ"), resultSet.getString("COLUMN_NAME"));
             }
         }
         return result.values();
     }
     
-    private Map<ShardingSphereIdentifier, Collection<ShardingSphereIdentifier>> loadUniqueKeys(final Connection connection, final String schemaName, final String tableName) throws SQLException {
-        Map<String, SortedMap<Short, ShardingSphereIdentifier>> orderedColumnsOfIndexes = new LinkedHashMap<>();
+    private Map<String, SortedMap<Short, String>> loadUniqueKeys(final Connection connection, final String schemaName, final String tableName) throws SQLException {
+        Map<String, SortedMap<Short, String>> result = new LinkedHashMap<>();
         try (ResultSet resultSet = connection.getMetaData().getIndexInfo(connection.getCatalog(), schemaName, tableName, true, ALLOW_APPROXIMATE_INDEX_STATISTICS)) {
             while (resultSet.next()) {
                 String indexName = resultSet.getString("INDEX_NAME");
                 if (null == indexName) {
                     continue;
                 }
-                orderedColumnsOfIndexes.computeIfAbsent(indexName,
-                        unused -> new TreeMap<>()).put(resultSet.getShort("ORDINAL_POSITION"), new ShardingSphereIdentifier(resultSet.getString("COLUMN_NAME")));
+                result.computeIfAbsent(indexName, unused -> new TreeMap<>()).put(resultSet.getShort("ORDINAL_POSITION"), resultSet.getString("COLUMN_NAME"));
             }
-        }
-        Map<ShardingSphereIdentifier, Collection<ShardingSphereIdentifier>> result = new LinkedHashMap<>(orderedColumnsOfIndexes.size(), 1F);
-        for (Entry<String, SortedMap<Short, ShardingSphereIdentifier>> entry : orderedColumnsOfIndexes.entrySet()) {
-            Collection<ShardingSphereIdentifier> columnNames = result.computeIfAbsent(new ShardingSphereIdentifier(entry.getKey()), unused -> new LinkedList<>());
-            columnNames.addAll(entry.getValue().values());
         }
         return result;
     }
     
-    private void loadColumnMetaData(final ResultSet resultSet, final Collection<ShardingSphereIdentifier> primaryKeys,
-                                    final Map<ShardingSphereIdentifier, Collection<ShardingSphereIdentifier>> uniqueKeys,
-                                    final Map<ShardingSphereIdentifier, PipelineColumnMetaData> columnMetaDataMap) throws SQLException {
+    private Map<String, PipelineColumnMetaData> loadColumnMetaData(final ResultSet resultSet, @Nullable final String schemaName, final String tableName, final Collection<String> primaryKeys,
+                                                                   final Map<String, SortedMap<Short, String>> uniqueKeys) throws SQLException {
+        Map<String, PipelineColumnMetaData> result = new LinkedHashMap<>();
         while (resultSet.next()) {
+            if (!tableName.equals(resultSet.getString("TABLE_NAME")) || null != schemaName && !schemaName.equals(resultSet.getString("TABLE_SCHEM"))) {
+                continue;
+            }
             int ordinalPosition = resultSet.getInt("ORDINAL_POSITION");
-            ShardingSphereIdentifier columnName = new ShardingSphereIdentifier(resultSet.getString("COLUMN_NAME"));
-            if (columnMetaDataMap.containsKey(columnName)) {
+            String columnName = resultSet.getString("COLUMN_NAME");
+            if (result.containsKey(columnName)) {
                 continue;
             }
             int dataType = resultSet.getInt("DATA_TYPE");
             String dataTypeName = resultSet.getString("TYPE_NAME");
             boolean primaryKey = primaryKeys.contains(columnName);
             boolean isNullable = "YES".equals(resultSet.getString("IS_NULLABLE"));
-            boolean isUniqueKey = uniqueKeys.values().stream().anyMatch(names -> names.contains(columnName));
-            columnMetaDataMap.put(columnName, new PipelineColumnMetaData(ordinalPosition, columnName.toString(), dataType, dataTypeName, isNullable, primaryKey, isUniqueKey));
+            boolean isUniqueKey = uniqueKeys.values().stream().anyMatch(names -> names.containsValue(columnName));
+            result.put(columnName, new PipelineColumnMetaData(ordinalPosition, columnName, dataType, dataTypeName, isNullable, primaryKey, isUniqueKey));
         }
+        return result;
     }
     
     @RequiredArgsConstructor

@@ -38,7 +38,7 @@ public final class IdentifierCasePolicySet {
         this.defaultPolicy = defaultPolicy;
         Map<IdentifierScope, IdentifierCasePolicy> actualScopedPolicies = new EnumMap<>(IdentifierScope.class);
         actualScopedPolicies.putAll(scopedPolicies);
-        this.scopedPolicies = Collections.unmodifiableMap(actualScopedPolicies);
+        this.scopedPolicies = actualScopedPolicies;
     }
     
     /**

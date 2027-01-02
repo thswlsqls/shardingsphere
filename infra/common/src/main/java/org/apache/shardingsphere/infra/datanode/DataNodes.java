@@ -79,9 +79,9 @@ public final class DataNodes {
     
     private Collection<DataNode> getDataNodesByTableName(final String tableName) {
         for (ShardingSphereRule each : rules) {
-            Collection<DataNode> dataNodes = getDataNodesByTableName(each, tableName);
-            if (!dataNodes.isEmpty()) {
-                return Collections.unmodifiableCollection(dataNodes);
+            Collection<DataNode> result = getDataNodesByTableName(each, tableName);
+            if (!result.isEmpty()) {
+                return result;
             }
         }
         return Collections.emptyList();

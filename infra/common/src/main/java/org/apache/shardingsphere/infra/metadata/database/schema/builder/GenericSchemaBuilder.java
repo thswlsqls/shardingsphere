@@ -36,6 +36,7 @@ import org.apache.shardingsphere.infra.metadata.database.schema.model.ShardingSp
 import org.apache.shardingsphere.infra.metadata.database.schema.reviser.MetaDataReviseEngine;
 import org.apache.shardingsphere.infra.metadata.database.schema.util.SchemaMetaDataUtils;
 import org.apache.shardingsphere.infra.rule.ShardingSphereRule;
+import org.apache.shardingsphere.infra.rule.attribute.datanode.DataNodeRuleAttribute;
 import org.apache.shardingsphere.infra.rule.attribute.table.TableMapperRuleAttribute;
 
 import java.sql.SQLException;
@@ -98,7 +99,10 @@ public final class GenericSchemaBuilder {
     private static Collection<String> getAllTableNames(final Collection<ShardingSphereRule> rules) {
         Collection<String> result = new HashSet<>();
         for (ShardingSphereRule each : rules) {
-            each.getAttributes().findAttribute(TableMapperRuleAttribute.class).ifPresent(optional -> result.addAll(optional.getLogicTableNames()));
+            each.getAttributes().findAttribute(TableMapperRuleAttribute.class).ifPresent(optional -> {
+                Optional<DataNodeRuleAttribute> dataNodes = each.getAttributes().findAttribute(DataNodeRuleAttribute.class).filter(DataNodeRuleAttribute::isDataNodeTableNameLoadedFromStorage);
+                result.addAll(dataNodes.isPresent() ? dataNodes.get().getAllDataNodes().keySet() : optional.getLogicTableNames());
+            });
         }
         return result;
     }

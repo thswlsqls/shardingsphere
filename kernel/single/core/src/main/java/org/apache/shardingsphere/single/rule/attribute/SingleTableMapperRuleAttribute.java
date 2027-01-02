@@ -17,12 +17,16 @@
 
 package org.apache.shardingsphere.single.rule.attribute;
 
+import com.cedarsoftware.util.CaseInsensitiveMap;
 import com.cedarsoftware.util.CaseInsensitiveSet;
 import org.apache.shardingsphere.infra.datanode.DataNode;
 import org.apache.shardingsphere.infra.rule.attribute.table.TableMapperRuleAttribute;
 
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.Map;
 
 /**
  * Single table mapper rule attribute.
@@ -31,14 +35,34 @@ public final class SingleTableMapperRuleAttribute implements TableMapperRuleAttr
     
     private final Collection<String> logicalTableNames;
     
+    private final Map<String, Collection<String>> additionalTableNames = new CaseInsensitiveMap<>();
+    
     public SingleTableMapperRuleAttribute(final Collection<Collection<DataNode>> singleTableDataNodes) {
-        logicalTableNames = createLogicalTableNames(singleTableDataNodes);
+        logicalTableNames = new CaseInsensitiveSet<>(singleTableDataNodes.size(), 1F);
+        singleTableDataNodes.forEach(each -> addTableName(each.iterator().next().getTableName()));
     }
     
-    private Collection<String> createLogicalTableNames(final Collection<Collection<DataNode>> singleTableDataNodes) {
-        Collection<String> result = new CaseInsensitiveSet<>(singleTableDataNodes.size(), 1F);
-        singleTableDataNodes.forEach(each -> result.add(each.iterator().next().getTableName()));
-        return result;
+    void addTableName(final String tableName) {
+        if (!logicalTableNames.add(tableName)) {
+            additionalTableNames.computeIfAbsent(tableName, key -> new LinkedHashSet<>()).add(tableName);
+        }
+    }
+    
+    void removeTableName(final String tableName) {
+        Collection<String> variants = additionalTableNames.get(tableName);
+        if (null == variants) {
+            logicalTableNames.remove(tableName);
+            return;
+        }
+        if (!variants.remove(tableName)) {
+            Iterator<String> iterator = variants.iterator();
+            logicalTableNames.remove(tableName);
+            logicalTableNames.add(iterator.next());
+            iterator.remove();
+        }
+        if (variants.isEmpty()) {
+            additionalTableNames.remove(tableName);
+        }
     }
     
     @Override

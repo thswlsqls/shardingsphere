@@ -29,6 +29,7 @@ import org.apache.shardingsphere.infra.datanode.DataNode;
 import org.apache.shardingsphere.infra.metadata.database.resource.ResourceMetaData;
 import org.apache.shardingsphere.infra.metadata.database.resource.unit.StorageUnit;
 import org.apache.shardingsphere.infra.metadata.database.schema.model.ShardingSphereSchema;
+import org.apache.shardingsphere.infra.metadata.database.schema.model.ShardingSphereTable;
 import org.apache.shardingsphere.infra.metadata.identifier.DatabaseIdentifierContextFactory;
 import org.apache.shardingsphere.infra.rule.ShardingSphereRule;
 import org.apache.shardingsphere.infra.rule.attribute.RuleAttributes;
@@ -68,6 +69,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -279,6 +281,7 @@ class GenericSchemaBuilderTest {
     private GenericSchemaBuilderMaterial createInventoryMaterial(final DatabaseType storageType, final String defaultSchemaName, final Collection<DataNode> inventory,
                                                                  final boolean checkAll) throws SQLException {
         DataNodeRuleAttribute dataNodeRuleAttribute = mock(DataNodeRuleAttribute.class);
+        when(dataNodeRuleAttribute.getAllDataNodes()).thenReturn(inventory.stream().collect(Collectors.groupingBy(DataNode::getTableName, Collectors.toCollection(ArrayList::new))));
         when(dataNodeRuleAttribute.getDataNodesByTableName(anyString())).thenAnswer(invocation -> {
             String tableName = invocation.getArgument(0);
             return inventory.stream().filter(each -> each.getTableName().equals(tableName)).collect(Collectors.toList());
@@ -369,6 +372,20 @@ class GenericSchemaBuilderTest {
         when(MetaDataLoader.load(any())).thenReturn(Collections.emptyMap());
         GenericSchemaBuilder.buildWithInventoryCheck(MYSQL_DATABASE_TYPE, actualMaterial);
         logCaptureAssertion.assertLogCount(0);
+    }
+    
+    @Test
+    void assertBuildWithCaseDistinctSingleTables() throws SQLException {
+        Collection<DataNode> inventory = Arrays.asList(new DataNode("foo_ds", "public", "foo_tbl"), new DataNode("foo_ds", "public", "FOO_TBL"));
+        GenericSchemaBuilderMaterial inventoryMaterial = createInventoryMaterial(POSTGRESQL_DATABASE_TYPE, "public", inventory, false);
+        when(inventoryMaterial.getRules().iterator().next().getAttributes().getAttribute(TableMapperRuleAttribute.class).getLogicTableNames()).thenReturn(Collections.singleton("foo_tbl"));
+        when(MetaDataLoader.load(any())).thenAnswer(invocation -> {
+            Collection<MetaDataLoaderMaterial> loaderMaterials = invocation.getArgument(0);
+            Collection<String> tableNames = loaderMaterials.stream().flatMap(each -> each.getActualTableNames().stream()).collect(Collectors.toList());
+            return createSchemaMetaDataMap(tableNames, inventoryMaterial);
+        });
+        ShardingSphereSchema actual = GenericSchemaBuilder.build(POSTGRESQL_DATABASE_TYPE, inventoryMaterial).get("public");
+        assertThat(actual.getAllTables().stream().map(ShardingSphereTable::getName).collect(Collectors.toList()), containsInAnyOrder("foo_tbl", "FOO_TBL"));
     }
     
     @Test

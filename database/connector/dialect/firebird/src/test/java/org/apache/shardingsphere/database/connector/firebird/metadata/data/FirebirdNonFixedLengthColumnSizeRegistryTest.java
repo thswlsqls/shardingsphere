@@ -34,7 +34,6 @@ import java.util.stream.Stream;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FirebirdNonFixedLengthColumnSizeRegistryTest {
@@ -77,7 +76,6 @@ class FirebirdNonFixedLengthColumnSizeRegistryTest {
         assertTrue(actual.containsKey("SIZE_COL"));
         assertThat(actual.get("SIZE_COL"), is(64));
         assertThat(actual.size(), is(1));
-        assertThrows(UnsupportedOperationException.class, () -> actual.put("ANOTHER", 32));
     }
     
     private static Map<String, Integer> createColumnSizesWithMixedNames() {

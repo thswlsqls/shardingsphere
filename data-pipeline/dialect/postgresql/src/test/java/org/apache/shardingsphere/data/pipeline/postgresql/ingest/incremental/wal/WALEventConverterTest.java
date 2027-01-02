@@ -31,7 +31,6 @@ import org.apache.shardingsphere.data.pipeline.core.ingest.record.PlaceholderRec
 import org.apache.shardingsphere.data.pipeline.core.ingest.record.Record;
 import org.apache.shardingsphere.data.pipeline.core.metadata.loader.PipelineTableMetaDataLoader;
 import org.apache.shardingsphere.data.pipeline.core.metadata.loader.StandardPipelineTableMetaDataLoader;
-import org.apache.shardingsphere.data.pipeline.core.metadata.model.PipelineColumnMetaData;
 import org.apache.shardingsphere.data.pipeline.core.metadata.model.PipelineTableMetaData;
 import org.apache.shardingsphere.data.pipeline.postgresql.ingest.incremental.wal.decode.PostgreSQLLogSequenceNumber;
 import org.apache.shardingsphere.data.pipeline.postgresql.ingest.incremental.wal.event.AbstractRowEvent;
@@ -43,7 +42,6 @@ import org.apache.shardingsphere.data.pipeline.postgresql.ingest.incremental.wal
 import org.apache.shardingsphere.data.pipeline.postgresql.ingest.incremental.wal.event.WriteRowEvent;
 import org.apache.shardingsphere.database.connector.core.type.DatabaseType;
 import org.apache.shardingsphere.infra.exception.generic.UnsupportedSQLOperationException;
-import org.apache.shardingsphere.infra.metadata.identifier.ShardingSphereIdentifier;
 import org.apache.shardingsphere.infra.spi.type.typed.TypedSPILoader;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,23 +52,20 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.postgresql.replication.LogSequenceNumber;
 
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.sql.Types;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.LinkedList;
-import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.isA;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -92,9 +87,10 @@ class WALEventConverterTest {
     void setUp() throws SQLException {
         IncrementalDumperContext dumperContext = mockDumperContext();
         dataSourceManager = new PipelineDataSourceManager();
-        walEventConverter = new WALEventConverter(dumperContext, new StandardPipelineTableMetaDataLoader(dataSourceManager.getDataSource(dumperContext.getCommonContext().getDataSourceConfig())));
+        PipelineTableMetaDataLoader metaDataLoader = new StandardPipelineTableMetaDataLoader(dataSourceManager.getDataSource(dumperContext.getCommonContext().getDataSourceConfig()));
+        walEventConverter = new WALEventConverter(dumperContext, metaDataLoader);
         initTableData(dumperContext);
-        pipelineTableMetaData = new PipelineTableMetaData("t_order", mockOrderColumnsMetaDataMap(), Collections.emptyList());
+        pipelineTableMetaData = metaDataLoader.getTableMetaData(null, "t_order");
     }
     
     private IncrementalDumperContext mockDumperContext() {
@@ -103,8 +99,7 @@ class WALEventConverterTest {
         poolProps.put("username", "root");
         poolProps.put("password", "root");
         DumperCommonContext commonContext = new DumperCommonContext(null, new StandardPipelineDataSourceConfiguration(poolProps),
-                new ActualAndLogicTableNameMapper(Collections.singletonMap(new ShardingSphereIdentifier("t_order"), new ShardingSphereIdentifier("t_order"))),
-                new TableAndSchemaNameMapper(Collections.emptyMap()));
+                new ActualAndLogicTableNameMapper(Collections.singletonMap("t_order", "t_order")), new TableAndSchemaNameMapper(Collections.emptyMap()));
         return new IncrementalDumperContext(commonContext, null, false);
     }
     
@@ -118,18 +113,6 @@ class WALEventConverterTest {
             statement.execute("CREATE TABLE t_order (order_id INT PRIMARY KEY, user_id INT, status VARCHAR(12))");
             statement.execute("INSERT INTO t_order (order_id, user_id, status) VALUES (101, 1, 'OK'), (102, 1, 'OK')");
         }
-    }
-    
-    private Map<ShardingSphereIdentifier, PipelineColumnMetaData> mockOrderColumnsMetaDataMap() {
-        return mockOrderColumnsMetaDataList().stream().collect(Collectors.toMap(metaData -> new ShardingSphereIdentifier(metaData.getName()), Function.identity()));
-    }
-    
-    private List<PipelineColumnMetaData> mockOrderColumnsMetaDataList() {
-        List<PipelineColumnMetaData> result = new LinkedList<>();
-        result.add(new PipelineColumnMetaData(1, "order_id", Types.INTEGER, "INT", false, true, true));
-        result.add(new PipelineColumnMetaData(1, "user_id", Types.INTEGER, "INT", false, false, false));
-        result.add(new PipelineColumnMetaData(1, "status", Types.VARCHAR, "VARCHAR", false, false, false));
-        return result;
     }
     
     @AfterEach
@@ -150,6 +133,33 @@ class WALEventConverterTest {
         result.setTableName("t_order");
         result.setAfterRow(Arrays.asList(101, 1, "OK"));
         return result;
+    }
+    
+    @Test
+    void assertConvertWriteRowEventWithCaseDistinctColumns() throws SQLException {
+        PipelineDataSource dataSource = mock(PipelineDataSource.class, RETURNS_DEEP_STUBS);
+        when(dataSource.getDatabaseType()).thenReturn(databaseType);
+        Connection connection = dataSource.getConnection();
+        ResultSet tables = connection.getMetaData().getTables(null, "public", "t_order", null);
+        when(tables.next()).thenReturn(true, false);
+        when(tables.getString("TABLE_NAME")).thenReturn("t_order");
+        ResultSet columns = connection.getMetaData().getColumns(null, "public", "t_order", "%");
+        when(columns.next()).thenReturn(true, true, true, false);
+        when(columns.getString("TABLE_SCHEM")).thenReturn("public");
+        when(columns.getString("TABLE_NAME")).thenReturn("t_order");
+        when(columns.getString("COLUMN_NAME")).thenReturn("id", "amount", "Amount");
+        when(columns.getInt("ORDINAL_POSITION")).thenReturn(1, 2, 3);
+        WALEventConverter converter = createSchemaAwareWALEventConverter("public", new StandardPipelineTableMetaDataLoader(dataSource));
+        WriteRowEvent event = new WriteRowEvent();
+        event.setSchemaName("public");
+        event.setTableName("t_order");
+        event.setAfterRow(Arrays.asList(1, 100, 200));
+        DataRecord actual = (DataRecord) converter.convert(event);
+        assertThat(actual.getColumnCount(), is(3));
+        assertThat(actual.getColumn(1).getName(), is("amount"));
+        assertThat(actual.getColumn(1).getValue(), is(100));
+        assertThat(actual.getColumn(2).getName(), is("Amount"));
+        assertThat(actual.getColumn(2).getValue(), is(200));
     }
     
     @Test
@@ -254,6 +264,27 @@ class WALEventConverterTest {
         verifyNoInteractions(metaDataLoader);
     }
     
+    @Test
+    void assertConvertWithUnquotedUpperCaseTable() {
+        PipelineTableMetaDataLoader metaDataLoader = mock(PipelineTableMetaDataLoader.class);
+        when(metaDataLoader.getTableMetaData("public", "upper_table")).thenReturn(pipelineTableMetaData);
+        WALEventConverter converter = createSchemaAwareWALEventConverter("upper_table", "public", metaDataLoader);
+        WriteRowEvent event = createWriteRowEvent("public");
+        event.setTableName("UPPER_TABLE");
+        assertThat(converter.convert(event), isA(DataRecord.class));
+        verify(metaDataLoader).getTableMetaData("public", "upper_table");
+    }
+    
+    @Test
+    void assertConvertWithUnquotedTableMatchingOnlyQuotedName() {
+        PipelineTableMetaDataLoader metaDataLoader = mock(PipelineTableMetaDataLoader.class);
+        WALEventConverter converter = createSchemaAwareWALEventConverter("UPPER_TABLE", "public", metaDataLoader);
+        WriteRowEvent event = createWriteRowEvent("public");
+        event.setTableName("UPPER_TABLE");
+        assertThat(converter.convert(event), isA(PlaceholderRecord.class));
+        verifyNoInteractions(metaDataLoader);
+    }
+    
     @ParameterizedTest(name = "{0}")
     @MethodSource("provideDifferentConcreteSchemaNames")
     void assertConvertWithDifferentConcreteSchema(final String name, final String expectedSchemaName, final String eventSchemaName) {
@@ -320,8 +351,7 @@ class WALEventConverterTest {
     private WALEventConverter createSchemaAwareWALEventConverter(final String actualTableName, final String expectedSchemaName, final PipelineTableMetaDataLoader metaDataLoader) {
         PipelineDataSourceConfiguration dataSourceConfig = mock(PipelineDataSourceConfiguration.class);
         when(dataSourceConfig.getDatabaseType()).thenReturn(databaseType);
-        DumperCommonContext commonContext = new DumperCommonContext(null, dataSourceConfig,
-                new ActualAndLogicTableNameMapper(Collections.singletonMap(new ShardingSphereIdentifier(actualTableName), new ShardingSphereIdentifier("t_order"))),
+        DumperCommonContext commonContext = new DumperCommonContext(null, dataSourceConfig, new ActualAndLogicTableNameMapper(Collections.singletonMap(actualTableName, "t_order")),
                 new TableAndSchemaNameMapper(Collections.singletonMap("t_order", expectedSchemaName)));
         return new WALEventConverter(new IncrementalDumperContext(commonContext, null, false), metaDataLoader);
     }

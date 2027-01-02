@@ -37,13 +37,10 @@ import org.apache.shardingsphere.database.connector.core.metadata.identifier.Ide
 import org.apache.shardingsphere.database.connector.core.metadata.identifier.IdentifierNormalizeEngine;
 import org.apache.shardingsphere.database.connector.core.metadata.identifier.IdentifierScope;
 import org.apache.shardingsphere.database.connector.core.metadata.identifier.LookupMode;
+import org.apache.shardingsphere.infra.annotation.HighFrequencyInvocation;
 import org.apache.shardingsphere.infra.exception.generic.UnsupportedSQLOperationException;
-import org.apache.shardingsphere.infra.metadata.identifier.ShardingSphereIdentifier;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Map.Entry;
 
 /**
  * WAL event converter.
@@ -58,10 +55,6 @@ public final class WALEventConverter {
     
     private final IdentifierCasePolicy tableIdentifierCasePolicy;
     
-    private final Map<String, ShardingSphereIdentifier> quotedTableNameMap;
-    
-    private final Map<String, ShardingSphereIdentifier> unquotedTableNameMap;
-    
     /**
      * Create a WAL event converter.
      *
@@ -73,16 +66,6 @@ public final class WALEventConverter {
         this.metaDataLoader = metaDataLoader;
         schemaIdentifierCasePolicy = IdentifierNormalizeEngine.resolvePolicy(dumperContext.getCommonContext().getDataSourceConfig().getDatabaseType(), null, IdentifierScope.SCHEMA);
         tableIdentifierCasePolicy = IdentifierNormalizeEngine.resolvePolicy(dumperContext.getCommonContext().getDataSourceConfig().getDatabaseType(), null, IdentifierScope.TABLE);
-        Map<ShardingSphereIdentifier, ShardingSphereIdentifier> tableNameMap = dumperContext.getCommonContext().getTableNameMapper().getTableNameMap();
-        quotedTableNameMap = new HashMap<>(tableNameMap.size(), 1F);
-        unquotedTableNameMap = new HashMap<>(tableNameMap.size(), 1F);
-        for (Entry<ShardingSphereIdentifier, ShardingSphereIdentifier> entry : tableNameMap.entrySet()) {
-            String actualTableName = entry.getKey().getValue();
-            quotedTableNameMap.put(getLookupKey(actualTableName, QuoteCharacter.QUOTE), entry.getValue());
-            if (tableIdentifierCasePolicy.matches(actualTableName, actualTableName, QuoteCharacter.NONE)) {
-                unquotedTableNameMap.put(getLookupKey(actualTableName, QuoteCharacter.NONE), entry.getValue());
-            }
-        }
     }
     
     /**
@@ -92,14 +75,15 @@ public final class WALEventConverter {
      * @return record
      * @throws UnsupportedSQLOperationException unsupported SQL operation exception
      */
+    @HighFrequencyInvocation
     public Record convert(final AbstractWALEvent event) {
         if (!(event instanceof AbstractRowEvent)) {
             return createPlaceholderRecord(event);
         }
         AbstractRowEvent rowEvent = (AbstractRowEvent) event;
         QuoteCharacter tableQuoteCharacter = QuoteCharacter.getQuoteCharacter(rowEvent.getTableName());
-        String actualTableName = tableQuoteCharacter.unwrap(rowEvent.getTableName());
-        ShardingSphereIdentifier logicTableName = getLogicTableName(actualTableName, tableQuoteCharacter);
+        String actualTableName = getLookupKey(tableQuoteCharacter.unwrap(rowEvent.getTableName()), tableQuoteCharacter);
+        String logicTableName = dumperContext.getCommonContext().getTableNameMapper().getLogicTableName(actualTableName, LookupMode.EXACT);
         if (null == logicTableName) {
             return createPlaceholderRecord(event);
         }
@@ -124,11 +108,6 @@ public final class WALEventConverter {
         return new PlaceholderRecord(new WALPosition(event.getLogSequenceNumber()));
     }
     
-    private ShardingSphereIdentifier getLogicTableName(final String actualTableName, final QuoteCharacter quoteCharacter) {
-        Map<String, ShardingSphereIdentifier> tableNameMap = QuoteCharacter.NONE == quoteCharacter ? unquotedTableNameMap : quotedTableNameMap;
-        return tableNameMap.get(getLookupKey(actualTableName, quoteCharacter));
-    }
-    
     private String getLookupKey(final String identifier, final QuoteCharacter quoteCharacter) {
         return LookupMode.EXACT == tableIdentifierCasePolicy.getLookupMode(quoteCharacter) ? identifier : tableIdentifierCasePolicy.normalizeForLookup(identifier);
     }
@@ -149,19 +128,19 @@ public final class WALEventConverter {
         return null != schemaName && !schemaName.isEmpty() && !"*".equals(schemaName);
     }
     
-    private DataRecord handleWriteRowEvent(final WriteRowEvent writeRowEvent, final PipelineTableMetaData tableMetaData, final ShardingSphereIdentifier logicTableName) {
+    private DataRecord handleWriteRowEvent(final WriteRowEvent writeRowEvent, final PipelineTableMetaData tableMetaData, final String logicTableName) {
         DataRecord result = createDataRecord(PipelineSQLOperationType.INSERT, writeRowEvent, logicTableName, writeRowEvent.getAfterRow().size());
         putColumnsIntoDataRecord(result, tableMetaData, writeRowEvent.getAfterRow());
         return result;
     }
     
-    private DataRecord handleUpdateRowEvent(final UpdateRowEvent updateRowEvent, final PipelineTableMetaData tableMetaData, final ShardingSphereIdentifier logicTableName) {
+    private DataRecord handleUpdateRowEvent(final UpdateRowEvent updateRowEvent, final PipelineTableMetaData tableMetaData, final String logicTableName) {
         DataRecord result = createDataRecord(PipelineSQLOperationType.UPDATE, updateRowEvent, logicTableName, updateRowEvent.getAfterRow().size());
         putColumnsIntoDataRecord(result, tableMetaData, updateRowEvent.getAfterRow());
         return result;
     }
     
-    private DataRecord handleDeleteRowEvent(final DeleteRowEvent event, final PipelineTableMetaData tableMetaData, final ShardingSphereIdentifier logicTableName) {
+    private DataRecord handleDeleteRowEvent(final DeleteRowEvent event, final PipelineTableMetaData tableMetaData, final String logicTableName) {
         // TODO completion columns
         DataRecord result = createDataRecord(PipelineSQLOperationType.DELETE, event, logicTableName, event.getPrimaryKeys().size());
         // TODO Unique key may be a column within unique index
@@ -172,8 +151,8 @@ public final class WALEventConverter {
         return result;
     }
     
-    private DataRecord createDataRecord(final PipelineSQLOperationType type, final AbstractRowEvent rowsEvent, final ShardingSphereIdentifier logicTableName, final int columnCount) {
-        DataRecord result = new DataRecord(type, rowsEvent.getSchemaName(), logicTableName.toString(), new WALPosition(rowsEvent.getLogSequenceNumber()), columnCount);
+    private DataRecord createDataRecord(final PipelineSQLOperationType type, final AbstractRowEvent rowsEvent, final String logicTableName, final int columnCount) {
+        DataRecord result = new DataRecord(type, rowsEvent.getSchemaName(), logicTableName, new WALPosition(rowsEvent.getLogSequenceNumber()), columnCount);
         result.setActualTableName(rowsEvent.getTableName());
         result.setCsn(rowsEvent.getCsn());
         return result;

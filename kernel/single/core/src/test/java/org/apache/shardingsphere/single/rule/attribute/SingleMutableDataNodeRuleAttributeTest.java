@@ -41,10 +41,14 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 class SingleMutableDataNodeRuleAttributeTest {
     
@@ -129,6 +133,52 @@ class SingleMutableDataNodeRuleAttributeTest {
         ruleAttribute.remove(Collections.singleton("foo_schema"), "foo_tbl");
         assertTrue(singleTableDataNodes.isEmpty());
         assertTrue(ruleConfig.getTables().isEmpty());
+        assertTrue(tableMapperRuleAttribute.getLogicTableNames().isEmpty());
+    }
+    
+    @Test
+    void assertRemovePreservesCaseDistinctTable() {
+        DataNode removed = new DataNode("foo_ds", "foo_schema", "Foo_Tbl");
+        DataNode retained = new DataNode("foo_ds", "foo_schema", "foo_tbl");
+        SingleRuleConfiguration ruleConfig = new SingleRuleConfiguration(createDataNodeStrings(Arrays.asList(removed, retained)), null);
+        Map<String, Collection<DataNode>> singleTableDataNodes = new LinkedHashMap<>(2, 1F);
+        singleTableDataNodes.put(removed.getTableName(), new LinkedHashSet<>(Collections.singleton(removed)));
+        singleTableDataNodes.put(retained.getTableName(), Collections.singleton(retained));
+        SingleTableMapperRuleAttribute tableMapperRuleAttribute = new SingleTableMapperRuleAttribute(singleTableDataNodes.values());
+        SingleMutableDataNodeRuleAttribute ruleAttribute = createRuleAttribute(ruleConfig, Collections.singleton("foo_ds"), singleTableDataNodes, tableMapperRuleAttribute);
+        ruleAttribute.remove("foo_schema", "Foo_Tbl");
+        assertThat(singleTableDataNodes, is(Collections.singletonMap("foo_tbl", Collections.singleton(retained))));
+        assertThat(tableMapperRuleAttribute.getLogicTableNames(), contains("foo_tbl"));
+    }
+    
+    @Test
+    void assertRemoveUnrelatedTableWithCaseDistinctTables() {
+        Map<String, Collection<DataNode>> singleTableDataNodes = spy(new LinkedHashMap<>(3, 1F));
+        SingleTableMapperRuleAttribute tableMapperRuleAttribute = new SingleTableMapperRuleAttribute(singleTableDataNodes.values());
+        SingleMutableDataNodeRuleAttribute ruleAttribute = createRuleAttribute(new SingleRuleConfiguration(), Collections.singleton("foo_ds"), singleTableDataNodes, tableMapperRuleAttribute);
+        ruleAttribute.put("foo_ds", "foo_schema", "Foo_Tbl");
+        ruleAttribute.put("foo_ds", "foo_schema", "foo_tbl");
+        ruleAttribute.put("foo_ds", "foo_schema", "bar_tbl");
+        ruleAttribute.remove("foo_schema", "bar_tbl");
+        verify(singleTableDataNodes, never()).entrySet();
+        assertThat(singleTableDataNodes.keySet(), contains("Foo_Tbl", "foo_tbl"));
+        assertThat(tableMapperRuleAttribute.getLogicTableNames(), contains("Foo_Tbl"));
+    }
+    
+    @Test
+    void assertRemoveCaseVariantsAfterPutAcrossSchemas() {
+        Map<String, Collection<DataNode>> singleTableDataNodes = new LinkedHashMap<>(3, 1F);
+        SingleTableMapperRuleAttribute tableMapperRuleAttribute = new SingleTableMapperRuleAttribute(singleTableDataNodes.values());
+        SingleMutableDataNodeRuleAttribute ruleAttribute = createRuleAttribute(new SingleRuleConfiguration(), Collections.singleton("foo_ds"), singleTableDataNodes, tableMapperRuleAttribute);
+        ruleAttribute.put("foo_ds", "foo_schema", "Foo_Tbl");
+        ruleAttribute.put("foo_ds", "bar_schema", "Foo_Tbl");
+        ruleAttribute.put("foo_ds", "foo_schema", "foo_tbl");
+        ruleAttribute.put("foo_ds", "foo_schema", "FOO_TBL");
+        ruleAttribute.remove("foo_schema", "foo_tbl");
+        assertThat(tableMapperRuleAttribute.getLogicTableNames(), contains("Foo_Tbl"));
+        ruleAttribute.remove(Arrays.asList("foo_schema", "bar_schema"), "Foo_Tbl");
+        assertThat(tableMapperRuleAttribute.getLogicTableNames(), contains("FOO_TBL"));
+        ruleAttribute.remove("foo_schema", "FOO_TBL");
         assertTrue(tableMapperRuleAttribute.getLogicTableNames().isEmpty());
     }
     

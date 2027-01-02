@@ -23,11 +23,20 @@ Defensive code is a guard, repeated validation, copy, wrapper, fallback, default
 
 - A defensive construct is compliant only when qualifying evidence proves that the defended condition occurs on a supported production path or an explicit existing contract requires the defense.
 - Apply this gate to every defensive construct that the current task adds, extends, or strengthens; touching nearby code does not authorize changing a pre-existing defensive construct that the task does not alter.
+- Reassess an existing defense when a refactor changes how it works or the guarantees it relies on.
 - Do not add, extend, or strengthen defensive code unless qualifying evidence proves that the defended condition occurs on a supported production path or an explicit existing contract requires the defense.
 - Qualifying evidence is limited to user-required behavior, an explicit public, internal, SPI, framework, serialization, concurrency, or lifecycle contract, a maintained production consumer, or an observed failure on a supported path.
 - A mutable type, theoretical misuse, a possible future caller, general safety, best practice, consistency with nearby code, hypothetical reuse, and test convenience are not qualifying evidence.
+- Do not infer a contract solely from an existing defense or the behavior it produces.
 - A test cannot establish the production condition or contract used to justify defensive code by itself; it may only corroborate qualifying production or contract evidence.
 - Before adding or keeping defensive code, record in the task analysis or review the exact defended condition, the supported producer, consumer, or boundary that can trigger it, the behavior or contract being protected, and the qualifying evidence source.
+- For each defense, identify what would fail on a supported path or which explicit contract would be violated without it.
+- When citing a broader design goal, identify which part of that goal would remain unmet without this particular defense.
+- Do not add or retain a defense when existing guarantees already prevent that failure or satisfy that contract.
+- During implementation and Code Review, independently verify the source of each claimed production risk or contract.
+  Do not assume a defense is necessary when the evidence is insufficient.
+  Raise any unresolved compatibility question that could change the decision.
+- Treat a defense proven unnecessary in the change under review as a blocking Code Review finding.
 - When qualifying evidence does not exist, omit or remove defensive code added by the current task, undo only the task-introduced extension or strengthening of a pre-existing defensive construct, preserve its pre-task behavior, and remove every task-introduced test whose only purpose is to preserve the unsupported defense.
 - In Standalone Compliance Audit Mode, inspect all accessible contracts and supported producers, consumers, and paths before reporting an existing defensive construct as non-compliant.
 - Failure to find qualifying evidence does not prove that an existing defensive construct is unnecessary when an outcome-sensitive external contract or supported path remains unavailable.
@@ -48,6 +57,10 @@ Defensive code is a guard, repeated validation, copy, wrapper, fallback, default
   - A supported producer or consumer currently mutates an aliased collection after handoff, and that mutation would violate behavior owned by the receiving object.
   - A supported path exposes owned mutable state, and an existing contract forbids the consumer from mutating it.
   - A supported asynchronous or concurrent path requires a stable snapshot.
+- When a copy or wrapper protects against a production write, identify who writes through which reference, when the write occurs, and what it would break.
+- When a contract requires rejecting writes through an exposed reference, show how a caller could violate it without the defense.
+- Do not copy or wrap an exclusively owned collection when no supported path mutates it after publication and ownership already satisfies the contract.
+- Passing a collection to a reader such as a logger does not by itself establish a mutation path.
 - A mutable collection implementation, or the theoretical ability of a caller to mutate it, is not evidence.
 - When inspection finds no supported mutation path and no explicit contract, pass, store, or return the original collection directly; remove every task-introduced copy or wrapper and every task-introduced test that only asserts immutability or rejected mutation.
 - When a copy or wrapper is allowed, verify that its null handling, iteration order, duplicate semantics, aliasing, mutation visibility, exception behavior, and time and space cost preserve the required behavior.

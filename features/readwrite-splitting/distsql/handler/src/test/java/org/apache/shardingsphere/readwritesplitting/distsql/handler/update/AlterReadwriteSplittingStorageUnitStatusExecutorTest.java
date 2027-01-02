@@ -106,7 +106,7 @@ class AlterReadwriteSplittingStorageUnitStatusExecutorTest {
         ReadwriteSplittingGroup readwriteSplittingGroup = mock(ReadwriteSplittingGroup.class);
         when(readwriteSplittingGroup.getReadDataSources()).thenReturn(new LinkedList<>(readDataSources));
         when(dataSourceGroupRule.getReadwriteSplittingGroup()).thenReturn(readwriteSplittingGroup);
-        lenient().when(dataSourceGroupRule.getDisabledDataSourceNames()).thenReturn(Collections.unmodifiableCollection(disabledDataSourceNames));
+        lenient().when(dataSourceGroupRule.getDisabledDataSourceNames()).thenReturn(disabledDataSourceNames);
         when(rule.getDataSourceRuleGroups()).thenReturn(Collections.singletonMap(configuredRuleName, dataSourceGroupRule));
     }
     
