@@ -18,6 +18,8 @@
 package org.apache.shardingsphere.driver.jdbc.core.connection;
 
 import com.zaxxer.hikari.HikariDataSource;
+import org.apache.shardingsphere.database.connector.core.metadata.database.metadata.DialectDatabaseMetaData;
+import org.apache.shardingsphere.database.connector.core.type.DatabaseTypeRegistry;
 import org.apache.shardingsphere.infra.datasource.pool.props.domain.DataSourcePoolProperties;
 import org.apache.shardingsphere.infra.executor.sql.execute.engine.ConnectionMode;
 import org.apache.shardingsphere.infra.metadata.database.resource.unit.StorageUnit;
@@ -34,6 +36,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+import org.mockito.MockedConstruction;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -61,6 +64,7 @@ import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -323,7 +327,7 @@ class DriverDatabaseConnectionManagerTest {
         Connection physicalConnection = databaseConnectionManager.getConnections("foo_db", "ds", 0, 1, ConnectionMode.MEMORY_STRICTLY).get(0);
         Savepoint physicalSavepoint = mock(Savepoint.class);
         when(physicalConnection.setSavepoint("foo_savepoint")).thenReturn(physicalSavepoint);
-        Savepoint savepoint = databaseConnectionManager.setSavepoint("foo_savepoint");
+        Savepoint savepoint = databaseConnectionManager.setSavepoint("foo_savepoint", false);
         databaseConnectionManager.getConnectionContext().getTransactionContext().setExceptionOccur(true);
         databaseConnectionManager.rollback(savepoint);
         assertFalse(databaseConnectionManager.getConnectionContext().getTransactionContext().isExceptionOccur());
@@ -336,7 +340,7 @@ class DriverDatabaseConnectionManagerTest {
         Savepoint physicalSavepoint = mock(Savepoint.class);
         when(physicalConnection.setSavepoint("foo_savepoint")).thenReturn(physicalSavepoint);
         doThrow(SQLException.class).when(physicalConnection).rollback(physicalSavepoint);
-        Savepoint savepoint = databaseConnectionManager.setSavepoint("foo_savepoint");
+        Savepoint savepoint = databaseConnectionManager.setSavepoint("foo_savepoint", false);
         databaseConnectionManager.getConnectionContext().getTransactionContext().setExceptionOccur(true);
         assertThrows(SQLException.class, () -> databaseConnectionManager.rollback(savepoint));
         assertTrue(databaseConnectionManager.getConnectionContext().getTransactionContext().isExceptionOccur());
@@ -344,8 +348,8 @@ class DriverDatabaseConnectionManagerTest {
     
     @Test
     void assertSetSavepointsInOrderOnConnectionCreatedLater() throws SQLException {
-        databaseConnectionManager.setSavepoint("foo_savepoint");
-        Savepoint innerSavepoint = databaseConnectionManager.setSavepoint();
+        databaseConnectionManager.setSavepoint("foo_savepoint", false);
+        Savepoint innerSavepoint = databaseConnectionManager.setSavepoint(false);
         Connection actual = databaseConnectionManager.getConnections("foo_db", "ds", 0, 1, ConnectionMode.MEMORY_STRICTLY).get(0);
         InOrder inOrder = inOrder(actual);
         inOrder.verify(actual).setSavepoint("foo_savepoint");
@@ -354,8 +358,8 @@ class DriverDatabaseConnectionManagerTest {
     
     @Test
     void assertSetOnlyUnreleasedSavepointOnConnectionCreatedLater() throws SQLException {
-        databaseConnectionManager.setSavepoint("foo_savepoint");
-        databaseConnectionManager.releaseSavepoint(databaseConnectionManager.setSavepoint("bar_savepoint"));
+        databaseConnectionManager.setSavepoint("foo_savepoint", false);
+        databaseConnectionManager.releaseSavepoint(databaseConnectionManager.setSavepoint("bar_savepoint", false));
         Connection actual = databaseConnectionManager.getConnections("foo_db", "ds", 0, 1, ConnectionMode.MEMORY_STRICTLY).get(0);
         verify(actual).setSavepoint("foo_savepoint");
         verify(actual, never()).setSavepoint("bar_savepoint");
@@ -364,7 +368,7 @@ class DriverDatabaseConnectionManagerTest {
     @Test
     void assertSetNoSavepointOnConnectionCreatedAfterCommit() throws SQLException {
         databaseConnectionManager.begin();
-        databaseConnectionManager.setSavepoint("foo_savepoint");
+        databaseConnectionManager.setSavepoint("foo_savepoint", false);
         databaseConnectionManager.commit();
         Connection actual = databaseConnectionManager.getConnections("foo_db", "ds", 0, 1, ConnectionMode.MEMORY_STRICTLY).get(0);
         verify(actual, never()).setSavepoint("foo_savepoint");
@@ -374,8 +378,8 @@ class DriverDatabaseConnectionManagerTest {
     void assertSetNoSavepointOnConnectionCreatedAfterAutoCommitEnabled() throws SQLException {
         Connection connection = databaseConnectionManager.getConnections("foo_db", "ds", 0, 1, ConnectionMode.MEMORY_STRICTLY).get(0);
         databaseConnectionManager.setAutoCommit(false);
-        databaseConnectionManager.setSavepoint("foo_savepoint");
-        databaseConnectionManager.releaseSavepoint(databaseConnectionManager.setSavepoint("bar_savepoint"));
+        databaseConnectionManager.setSavepoint("foo_savepoint", false);
+        databaseConnectionManager.releaseSavepoint(databaseConnectionManager.setSavepoint("bar_savepoint", false));
         databaseConnectionManager.setAutoCommit(true);
         assertSavepointUnregistered(connection);
         Connection actual = databaseConnectionManager.getConnections("foo_db", "ds", 0, 1, ConnectionMode.MEMORY_STRICTLY).get(0);
@@ -389,8 +393,8 @@ class DriverDatabaseConnectionManagerTest {
     
     @Test
     void assertSetNoSavepointOnConnectionCreatedAfterOuterSavepointReleased() throws SQLException {
-        Savepoint outerSavepoint = databaseConnectionManager.setSavepoint("foo_savepoint");
-        databaseConnectionManager.setSavepoint("bar_savepoint");
+        Savepoint outerSavepoint = databaseConnectionManager.setSavepoint("foo_savepoint", false);
+        databaseConnectionManager.setSavepoint("bar_savepoint", false);
         databaseConnectionManager.releaseSavepoint(outerSavepoint);
         Connection actual = databaseConnectionManager.getConnections("foo_db", "ds", 0, 1, ConnectionMode.MEMORY_STRICTLY).get(0);
         verify(actual, never()).setSavepoint(anyString());
@@ -398,10 +402,10 @@ class DriverDatabaseConnectionManagerTest {
     
     @Test
     void assertSetSavepointsOnConnectionCreatedAfterRollbackToSavepoint() throws SQLException {
-        Savepoint outerSavepoint = databaseConnectionManager.setSavepoint("foo_savepoint");
-        databaseConnectionManager.setSavepoint("discarded_savepoint");
+        Savepoint outerSavepoint = databaseConnectionManager.setSavepoint("foo_savepoint", false);
+        databaseConnectionManager.setSavepoint("discarded_savepoint", false);
         databaseConnectionManager.rollback(outerSavepoint);
-        databaseConnectionManager.setSavepoint("bar_savepoint");
+        databaseConnectionManager.setSavepoint("bar_savepoint", false);
         Connection actual = databaseConnectionManager.getConnections("foo_db", "ds", 0, 1, ConnectionMode.MEMORY_STRICTLY).get(0);
         InOrder inOrder = inOrder(actual);
         inOrder.verify(actual).setSavepoint("foo_savepoint");
@@ -414,8 +418,8 @@ class DriverDatabaseConnectionManagerTest {
         Connection connection = mock(Connection.class);
         SQLException expected = mockSavepointReplayFailure(connection);
         contextManager.getStorageUnits("foo_db").put("ds", mockStorageUnit(new MockedDataSource(connection)));
-        databaseConnectionManager.setSavepoint("foo_savepoint");
-        databaseConnectionManager.setSavepoint("bar_savepoint");
+        databaseConnectionManager.setSavepoint("foo_savepoint", false);
+        databaseConnectionManager.setSavepoint("bar_savepoint", false);
         SQLException actual = assertThrows(SQLException.class, () -> databaseConnectionManager.getConnections("foo_db", "ds", 0, 1, ConnectionMode.MEMORY_STRICTLY));
         assertThat(actual, sameInstance(expected));
         verify(connection).close();
@@ -439,12 +443,82 @@ class DriverDatabaseConnectionManagerTest {
         DataSource dataSource = mock(DataSource.class);
         when(dataSource.getConnection()).thenReturn(createdConnection, failedConnection);
         contextManager.getStorageUnits("foo_db").put("ds", mockStorageUnit(dataSource));
-        databaseConnectionManager.setSavepoint("foo_savepoint");
-        databaseConnectionManager.setSavepoint("bar_savepoint");
+        databaseConnectionManager.setSavepoint("foo_savepoint", false);
+        databaseConnectionManager.setSavepoint("bar_savepoint", false);
         assertThrows(SQLException.class, () -> databaseConnectionManager.getConnections("foo_db", "ds", 0, 2, ConnectionMode.MEMORY_STRICTLY));
         verify(createdConnection).close();
         verify(failedConnection).close();
         assertSavepointUnregistered(createdConnection);
         assertSavepointUnregistered(failedConnection);
+    }
+    
+    @Test
+    void assertRollbackToOuterSavepointWithSameNameOnConnectionCreatedLater() throws SQLException {
+        Savepoint outerSavepoint = mock(Savepoint.class);
+        Connection existingConnection = mockConnection(outerSavepoint, mock(Savepoint.class));
+        Savepoint replayedSavepoint = mock(Savepoint.class);
+        Connection laterConnection = mockConnection(replayedSavepoint);
+        contextManager.getStorageUnits("foo_db").put("ds", mockStorageUnit(new MockedDataSource(existingConnection)));
+        contextManager.getStorageUnits("foo_db").put("later_ds", mockStorageUnit(new MockedDataSource(laterConnection)));
+        try (MockedConstruction<DatabaseTypeRegistry> ignored = mockRetainSavepointWithSameName(true)) {
+            databaseConnectionManager.getConnections("foo_db", "ds", 0, 1, ConnectionMode.MEMORY_STRICTLY);
+            Savepoint savepoint = databaseConnectionManager.setSavepoint("foo_savepoint", false);
+            databaseConnectionManager.releaseSavepoint(databaseConnectionManager.setSavepoint("foo_savepoint", false));
+            databaseConnectionManager.getConnections("foo_db", "later_ds", 0, 1, ConnectionMode.MEMORY_STRICTLY);
+            databaseConnectionManager.rollback(savepoint);
+        }
+        verify(existingConnection).rollback(outerSavepoint);
+        verify(laterConnection).setSavepoint("foo_savepoint");
+        verify(laterConnection).rollback(replayedSavepoint);
+    }
+    
+    private Connection mockConnection(final Savepoint savepoint, final Savepoint... laterSavepoints) throws SQLException {
+        Connection result = mock(Connection.class, RETURNS_DEEP_STUBS);
+        when(result.getMetaData().getURL()).thenReturn("jdbc:h2:mem:foo_ds");
+        when(result.setSavepoint("foo_savepoint")).thenReturn(savepoint, laterSavepoints);
+        return result;
+    }
+    
+    private MockedConstruction<DatabaseTypeRegistry> mockRetainSavepointWithSameName(final boolean retainSavepointWithSameName) {
+        DialectDatabaseMetaData dialectDatabaseMetaData = mock(DialectDatabaseMetaData.class, RETURNS_DEEP_STUBS);
+        when(dialectDatabaseMetaData.getTransactionOption().isRetainSavepointWithSameName()).thenReturn(retainSavepointWithSameName);
+        return mockConstruction(DatabaseTypeRegistry.class, (registry, context) -> when(registry.getDialectDatabaseMetaData()).thenReturn(dialectDatabaseMetaData));
+    }
+    
+    @Test
+    void assertSetReplacedSavepointOnceOnConnectionCreatedLater() throws SQLException {
+        try (MockedConstruction<DatabaseTypeRegistry> ignored = mockRetainSavepointWithSameName(false)) {
+            databaseConnectionManager.setSavepoint("foo_savepoint", false);
+            databaseConnectionManager.setSavepoint("bar_savepoint", false);
+            databaseConnectionManager.setSavepoint("foo_savepoint", false);
+        }
+        Connection actual = databaseConnectionManager.getConnections("foo_db", "ds", 0, 1, ConnectionMode.MEMORY_STRICTLY).get(0);
+        InOrder inOrder = inOrder(actual);
+        inOrder.verify(actual).setSavepoint("bar_savepoint");
+        inOrder.verify(actual).setSavepoint("foo_savepoint");
+    }
+    
+    @Test
+    void assertSetNoSavepointOnConnectionCreatedAfterSavepointSetInAutoCommitMode() throws SQLException {
+        databaseConnectionManager.setSavepoint("foo_savepoint", true);
+        databaseConnectionManager.setSavepoint(true);
+        Connection actual = databaseConnectionManager.getConnections("foo_db", "ds", 0, 1, ConnectionMode.MEMORY_STRICTLY).get(0);
+        verify(actual, never()).setSavepoint(anyString());
+    }
+    
+    @Test
+    void assertSetNoSavepointOnConnectionCreatedAfterCommitBeforeTransactionStarted() throws SQLException {
+        databaseConnectionManager.setSavepoint("foo_savepoint", false);
+        databaseConnectionManager.commit();
+        Connection actual = databaseConnectionManager.getConnections("foo_db", "ds", 0, 1, ConnectionMode.MEMORY_STRICTLY).get(0);
+        verify(actual, never()).setSavepoint(anyString());
+    }
+    
+    @Test
+    void assertSetNoSavepointOnConnectionCreatedAfterRollbackBeforeTransactionStarted() throws SQLException {
+        databaseConnectionManager.setSavepoint("foo_savepoint", false);
+        databaseConnectionManager.rollback();
+        Connection actual = databaseConnectionManager.getConnections("foo_db", "ds", 0, 1, ConnectionMode.MEMORY_STRICTLY).get(0);
+        verify(actual, never()).setSavepoint(anyString());
     }
 }

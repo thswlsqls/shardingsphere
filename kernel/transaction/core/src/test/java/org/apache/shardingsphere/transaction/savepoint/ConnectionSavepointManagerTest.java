@@ -96,6 +96,35 @@ class ConnectionSavepointManagerTest {
     }
     
     @Test
+    void assertRollbackToOuterSavepointAfterSameNameSavepointReleased() throws SQLException {
+        Savepoint innerSavepoint = mock(Savepoint.class);
+        setSavepointTwice(innerSavepoint, "jdbc:postgresql://127.0.0.1:5432/foo_ds");
+        ConnectionSavepointManager.getInstance().releaseSavepoint(connection, SAVE_POINT);
+        ConnectionSavepointManager.getInstance().rollbackToSavepoint(connection, SAVE_POINT);
+        verify(connection).releaseSavepoint(innerSavepoint);
+        verify(connection).rollback(savepoint);
+    }
+    
+    private void setSavepointTwice(final Savepoint latestSavepoint, final String url) throws SQLException {
+        DatabaseMetaData databaseMetaData = mock(DatabaseMetaData.class);
+        when(databaseMetaData.getURL()).thenReturn(url);
+        when(connection.getMetaData()).thenReturn(databaseMetaData);
+        when(connection.setSavepoint(SAVE_POINT)).thenReturn(savepoint, latestSavepoint);
+        ConnectionSavepointManager.getInstance().setSavepoint(connection, SAVE_POINT);
+        ConnectionSavepointManager.getInstance().setSavepoint(connection, SAVE_POINT);
+    }
+    
+    @Test
+    void assertRollbackToReplacedSavepointOfMySQL() throws SQLException {
+        Savepoint replacedSavepoint = mock(Savepoint.class);
+        setSavepointTwice(replacedSavepoint, "jdbc:mysql://127.0.0.1:3306/foo_ds");
+        when(connection.createStatement()).thenReturn(mock(Statement.class));
+        ConnectionSavepointManager.getInstance().releaseSavepoint(connection, SAVE_POINT);
+        ConnectionSavepointManager.getInstance().rollbackToSavepoint(connection, SAVE_POINT);
+        verify(connection).rollback(replacedSavepoint);
+    }
+    
+    @Test
     void assertTransactionFinished() throws SQLException {
         ConnectionSavepointManager.getInstance().setSavepoint(connection, SAVE_POINT);
         ConnectionSavepointManager.getInstance().transactionFinished(connection);

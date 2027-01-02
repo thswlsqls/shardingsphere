@@ -64,6 +64,7 @@ class H2DatabaseMetaDataTest {
         assertTrue(actual.isSupportMetaDataRefreshInTransaction());
         assertFalse(actual.isReturnRollbackStatementWhenCommitFailed());
         assertFalse(actual.isAllowCommitAndRollbackOnlyWhenTransactionFailed());
+        assertFalse(actual.isRetainSavepointWithSameName());
         assertThat(actual.getXaDriverClassNames().size(), is(1));
         assertTrue(actual.getXaDriverClassNames().contains("org.h2.jdbcx.JdbcDataSource"));
     }

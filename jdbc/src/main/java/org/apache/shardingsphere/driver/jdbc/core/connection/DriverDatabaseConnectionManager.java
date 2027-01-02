@@ -21,6 +21,8 @@ import com.google.common.collect.LinkedHashMultimap;
 import com.google.common.collect.Multimap;
 import com.google.common.collect.Sets;
 import lombok.Getter;
+import org.apache.shardingsphere.database.connector.core.type.DatabaseType;
+import org.apache.shardingsphere.database.connector.core.type.DatabaseTypeRegistry;
 import org.apache.shardingsphere.driver.jdbc.adapter.executor.ForceExecuteTemplate;
 import org.apache.shardingsphere.driver.jdbc.adapter.invocation.MethodInvocationRecorder;
 import org.apache.shardingsphere.driver.jdbc.core.savepoint.ShardingSphereSavepoint;
@@ -173,6 +175,7 @@ public final class DriverDatabaseConnectionManager implements DatabaseConnection
     public void commit() throws SQLException {
         ConnectionTransaction connectionTransaction = getConnectionTransaction();
         if (!connectionContext.getTransactionContext().isInTransaction() && !connectionTransaction.isInDistributedTransaction()) {
+            savepointNames.clear();
             return;
         }
         try {
@@ -196,6 +199,7 @@ public final class DriverDatabaseConnectionManager implements DatabaseConnection
     public void rollback() throws SQLException {
         ConnectionTransaction connectionTransaction = getConnectionTransaction();
         if (!connectionContext.getTransactionContext().isInTransaction() && !connectionTransaction.isInDistributedTransaction()) {
+            savepointNames.clear();
             return;
         }
         try {
@@ -219,7 +223,7 @@ public final class DriverDatabaseConnectionManager implements DatabaseConnection
         for (Connection each : getCachedConnections()) {
             ConnectionSavepointManager.getInstance().rollbackToSavepoint(each, savepoint.getSavepointName());
         }
-        int index = savepointNames.indexOf(savepoint.getSavepointName());
+        int index = savepointNames.lastIndexOf(savepoint.getSavepointName());
         if (-1 != index) {
             savepointNames.subList(index + 1, savepointNames.size()).clear();
         }
@@ -238,36 +242,48 @@ public final class DriverDatabaseConnectionManager implements DatabaseConnection
      * Set savepoint.
      *
      * @param savepointName savepoint name
+     * @param autoCommit auto commit
      * @return savepoint savepoint
      * @throws SQLException SQL exception
      */
-    public Savepoint setSavepoint(final String savepointName) throws SQLException {
+    public Savepoint setSavepoint(final String savepointName, final boolean autoCommit) throws SQLException {
         ShardingSphereSavepoint result = new ShardingSphereSavepoint(savepointName);
         for (Connection each : getCachedConnections()) {
             ConnectionSavepointManager.getInstance().setSavepoint(each, savepointName);
         }
-        recordSavepointName(savepointName);
+        recordSavepointName(savepointName, autoCommit);
         return result;
     }
     
     /**
      * Set savepoint.
      *
+     * @param autoCommit auto commit
      * @return savepoint savepoint
      * @throws SQLException SQL exception
      */
-    public Savepoint setSavepoint() throws SQLException {
+    public Savepoint setSavepoint(final boolean autoCommit) throws SQLException {
         ShardingSphereSavepoint result = new ShardingSphereSavepoint();
         for (Connection each : getCachedConnections()) {
             ConnectionSavepointManager.getInstance().setSavepoint(each, result.getSavepointName());
         }
-        recordSavepointName(result.getSavepointName());
+        recordSavepointName(result.getSavepointName(), autoCommit);
         return result;
     }
     
-    private void recordSavepointName(final String savepointName) {
-        savepointNames.remove(savepointName);
+    private void recordSavepointName(final String savepointName, final boolean autoCommit) {
+        if (autoCommit) {
+            return;
+        }
+        if (savepointNames.contains(savepointName) && !isRetainSavepointWithSameName()) {
+            savepointNames.remove(savepointName);
+        }
         savepointNames.add(savepointName);
+    }
+    
+    private boolean isRetainSavepointWithSameName() {
+        DatabaseType databaseType = contextManager.getDatabase(currentDatabaseName).getProtocolType();
+        return new DatabaseTypeRegistry(databaseType).getDialectDatabaseMetaData().getTransactionOption().isRetainSavepointWithSameName();
     }
     
     /**
@@ -280,7 +296,7 @@ public final class DriverDatabaseConnectionManager implements DatabaseConnection
         for (Connection each : getCachedConnections()) {
             ConnectionSavepointManager.getInstance().releaseSavepoint(each, savepoint.getSavepointName());
         }
-        int index = savepointNames.indexOf(savepoint.getSavepointName());
+        int index = savepointNames.lastIndexOf(savepoint.getSavepointName());
         if (-1 != index) {
             savepointNames.subList(index, savepointNames.size()).clear();
         }

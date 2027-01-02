@@ -77,6 +77,7 @@ class FirebirdDatabaseMetaDataTest {
         assertTrue(actual.isSupportMetaDataRefreshInTransaction());
         assertFalse(actual.isReturnRollbackStatementWhenCommitFailed());
         assertTrue(actual.isAllowCommitAndRollbackOnlyWhenTransactionFailed());
+        assertFalse(actual.isRetainSavepointWithSameName());
         assertThat(actual.getXaDriverClassNames().size(), is(1));
         assertTrue(actual.getXaDriverClassNames().contains("org.firebirdsql.ds.FBXADataSource"));
     }

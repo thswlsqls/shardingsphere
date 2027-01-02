@@ -22,12 +22,15 @@ import lombok.NoArgsConstructor;
 import org.apache.shardingsphere.database.connector.core.spi.DatabaseTypedSPILoader;
 import org.apache.shardingsphere.database.connector.core.type.DatabaseType;
 import org.apache.shardingsphere.database.connector.core.type.DatabaseTypeFactory;
+import org.apache.shardingsphere.database.connector.core.type.DatabaseTypeRegistry;
 
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Savepoint;
 import java.sql.Statement;
+import java.util.Deque;
 import java.util.LinkedHashMap;
+import java.util.LinkedList;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -40,7 +43,7 @@ public final class ConnectionSavepointManager {
     
     private static final ConnectionSavepointManager INSTANCE = new ConnectionSavepointManager();
     
-    private static final Map<Connection, Map<String, Savepoint>> CONNECTION_SAVEPOINT_MAP = new ConcurrentHashMap<>(128, 1F);
+    private static final Map<Connection, Map<String, Deque<Savepoint>>> CONNECTION_SAVEPOINT_MAP = new ConcurrentHashMap<>(128, 1F);
     
     /**
      * Get instance of connection savepoint manager.
@@ -60,15 +63,23 @@ public final class ConnectionSavepointManager {
      */
     public void setSavepoint(final Connection connection, final String savepointName) throws SQLException {
         Savepoint result = connection.setSavepoint(savepointName);
-        getConnectionSavepoints(connection).put(savepointName, result);
+        Deque<Savepoint> savepoints = getConnectionSavepoints(connection).computeIfAbsent(savepointName, unused -> new LinkedList<>());
+        if (!savepoints.isEmpty() && !isRetainSavepointWithSameName(connection)) {
+            savepoints.clear();
+        }
+        savepoints.push(result);
     }
     
-    private Map<String, Savepoint> getConnectionSavepoints(final Connection connection) {
-        Map<String, Savepoint> result = CONNECTION_SAVEPOINT_MAP.get(connection);
+    private Map<String, Deque<Savepoint>> getConnectionSavepoints(final Connection connection) {
+        Map<String, Deque<Savepoint>> result = CONNECTION_SAVEPOINT_MAP.get(connection);
         if (null == result) {
             result = CONNECTION_SAVEPOINT_MAP.computeIfAbsent(connection, unused -> new LinkedHashMap<>());
         }
         return result;
+    }
+    
+    private boolean isRetainSavepointWithSameName(final Connection connection) throws SQLException {
+        return new DatabaseTypeRegistry(DatabaseTypeFactory.get(connection.getMetaData())).getDialectDatabaseMetaData().getTransactionOption().isRetainSavepointWithSameName();
     }
     
     /**
@@ -107,10 +118,18 @@ public final class ConnectionSavepointManager {
         } else {
             connection.releaseSavepoint(result.get());
         }
+        removeReleasedSavepoint(connection, savepointName);
     }
     
     private Optional<Savepoint> lookupSavepoint(final Connection connection, final String savepointName) {
-        return Optional.ofNullable(CONNECTION_SAVEPOINT_MAP.get(connection)).map(optional -> optional.get(savepointName));
+        return Optional.ofNullable(CONNECTION_SAVEPOINT_MAP.get(connection)).map(optional -> optional.get(savepointName)).map(Deque::peek);
+    }
+    
+    private void removeReleasedSavepoint(final Connection connection, final String savepointName) {
+        Deque<Savepoint> savepoints = CONNECTION_SAVEPOINT_MAP.get(connection).get(savepointName);
+        if (savepoints.size() > 1) {
+            savepoints.pop();
+        }
     }
     
     /**

@@ -103,6 +103,7 @@ class OracleDatabaseMetaDataTest {
         assertTrue(actualTransactionOption.isSupportMetaDataRefreshInTransaction());
         assertFalse(actualTransactionOption.isReturnRollbackStatementWhenCommitFailed());
         assertFalse(actualTransactionOption.isAllowCommitAndRollbackOnlyWhenTransactionFailed());
+        assertFalse(actualTransactionOption.isRetainSavepointWithSameName());
         assertThat(actualTransactionOption.getXaDriverClassNames(), is(Collections.singleton("oracle.jdbc.xa.client.OracleXADataSource")));
     }
     

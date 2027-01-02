@@ -91,6 +91,7 @@ class DialectDatabaseMetaDataTest {
         assertTrue(actual.isSupportMetaDataRefreshInTransaction());
         assertFalse(actual.isReturnRollbackStatementWhenCommitFailed());
         assertFalse(actual.isAllowCommitAndRollbackOnlyWhenTransactionFailed());
+        assertFalse(actual.isRetainSavepointWithSameName());
         assertTrue(actual.getXaDriverClassNames().isEmpty());
     }
     

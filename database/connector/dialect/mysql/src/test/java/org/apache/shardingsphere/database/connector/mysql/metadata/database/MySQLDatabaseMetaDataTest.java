@@ -97,6 +97,7 @@ class MySQLDatabaseMetaDataTest {
         assertTrue(actual.isSupportMetaDataRefreshInTransaction());
         assertFalse(actual.isReturnRollbackStatementWhenCommitFailed());
         assertFalse(actual.isAllowCommitAndRollbackOnlyWhenTransactionFailed());
+        assertFalse(actual.isRetainSavepointWithSameName());
         assertThat(actual.getXaDriverClassNames().size(), is(2));
         assertTrue(actual.getXaDriverClassNames().contains("com.mysql.jdbc.jdbc2.optional.MysqlXADataSource"));
         assertTrue(actual.getXaDriverClassNames().contains("com.mysql.cj.jdbc.MysqlXADataSource"));

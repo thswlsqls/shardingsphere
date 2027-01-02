@@ -212,7 +212,7 @@ public final class ShardingSphereConnection extends AbstractConnectionAdapter {
         checkClose();
         ShardingSpherePreconditions.checkState(databaseConnectionManager.getConnectionTransaction().isHoldTransaction(autoCommit) || !isSchemaSupportedDatabaseType(),
                 () -> new SQLFeatureNotSupportedException("Savepoint can only be used in transaction blocks"));
-        return databaseConnectionManager.setSavepoint(name);
+        return databaseConnectionManager.setSavepoint(name, autoCommit);
     }
     
     @Override
@@ -220,7 +220,7 @@ public final class ShardingSphereConnection extends AbstractConnectionAdapter {
         checkClose();
         ShardingSpherePreconditions.checkState(databaseConnectionManager.getConnectionTransaction().isHoldTransaction(autoCommit) || !isSchemaSupportedDatabaseType(),
                 () -> new SQLFeatureNotSupportedException("Savepoint can only be used in transaction blocks"));
-        return databaseConnectionManager.setSavepoint();
+        return databaseConnectionManager.setSavepoint(autoCommit);
     }
     
     @Override

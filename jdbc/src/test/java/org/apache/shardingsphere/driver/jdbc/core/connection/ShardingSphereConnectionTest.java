@@ -217,7 +217,7 @@ class ShardingSphereConnectionTest {
         try (ShardingSphereConnection connection = new ShardingSphereConnection("foo_db", mockContextManagerWithDatabaseType("MySQL"))) {
             DriverDatabaseConnectionManager databaseConnectionManager = mockConnectionManager(connection, mock(ConnectionTransaction.class));
             Savepoint expected = mock(Savepoint.class);
-            when(databaseConnectionManager.setSavepoint("foo_savepoint")).thenReturn(expected);
+            when(databaseConnectionManager.setSavepoint("foo_savepoint", true)).thenReturn(expected);
             assertThat(connection.setSavepoint("foo_savepoint"), sameInstance(expected));
         }
     }
@@ -227,7 +227,7 @@ class ShardingSphereConnectionTest {
         try (ShardingSphereConnection connection = new ShardingSphereConnection("foo_db", mockContextManagerWithDatabaseType("MySQL"))) {
             DriverDatabaseConnectionManager databaseConnectionManager = mockConnectionManager(connection, mock(ConnectionTransaction.class));
             Savepoint expected = mock(Savepoint.class);
-            when(databaseConnectionManager.setSavepoint()).thenReturn(expected);
+            when(databaseConnectionManager.setSavepoint(true)).thenReturn(expected);
             assertThat(connection.setSavepoint(), sameInstance(expected));
         }
     }
@@ -277,7 +277,7 @@ class ShardingSphereConnectionTest {
         try (ShardingSphereConnection connection = new ShardingSphereConnection("foo_db", contextManager)) {
             DriverDatabaseConnectionManager databaseConnectionManager = mockConnectionManagerInTransaction(connection);
             Savepoint expected = mock(Savepoint.class);
-            when(databaseConnectionManager.setSavepoint("foo_savepoint")).thenReturn(expected);
+            when(databaseConnectionManager.setSavepoint("foo_savepoint", true)).thenReturn(expected);
             assertThat(connection.setSavepoint("foo_savepoint"), sameInstance(expected));
             verify(contextManager, never()).getDatabase("foo_db");
         }
@@ -289,7 +289,7 @@ class ShardingSphereConnectionTest {
         try (ShardingSphereConnection connection = new ShardingSphereConnection("foo_db", contextManager)) {
             DriverDatabaseConnectionManager databaseConnectionManager = mockConnectionManagerInTransaction(connection);
             Savepoint expected = mock(Savepoint.class);
-            when(databaseConnectionManager.setSavepoint()).thenReturn(expected);
+            when(databaseConnectionManager.setSavepoint(true)).thenReturn(expected);
             assertThat(connection.setSavepoint(), sameInstance(expected));
             verify(contextManager, never()).getDatabase("foo_db");
         }
